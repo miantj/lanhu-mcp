@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+后续优先做：按设计稿版本缓存、按组件提取标注、实现页与设计稿截图对比、输出软预算续拉。单张复杂稿仍可能较大，默认已去掉 html。
+
+## [2.2.0] - 2026-12-18
+
 ### 无 DDS / MasterGo 还原度与布局反推
 
 - **MasterGo 样式补全**：支持 `paths[0].radius`（含四角独立圆角）、根画布 `artboard.style.fills` 背景色、`border.width` 描边粗细、`realFrame` 旋转包围盒（竖/横分隔线输出 `border-left`/`border-top`）、`fill.opacity` 透明度叠乘、`style.blurs`（`filter: blur` / `backdrop-filter`），以及 RGBA 浮点噪声清洗与不透明 Hex 色值对照。
@@ -23,8 +27,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `stage` 链接不带 `tid` 也可直接调 `/api/project/images` 拉取全项目目录（受限项目含 `image_id` 时自动降级单稿）；URL 含 `image_id` 时可省略 `design_names`（Focus）。
 - 进程内 `pid → tid` 缓存；analyze 默认 `include` 改为 `tokens/layers/image`（html 按需）。
 - 单次 analyze/tokens/slices 最多 5 张。
-
-后续优先做：按设计稿版本缓存、按组件提取标注、实现页与设计稿截图对比、输出软预算续拉。单张复杂稿仍可能较大，默认已去掉 html。
 
 ## [2.1.0] - 2026-12-18
 

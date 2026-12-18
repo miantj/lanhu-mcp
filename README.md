@@ -19,7 +19,7 @@
 
 `@miantj/mcp-lanhu` 是蓝湖的 [MCP](https://modelcontextprotocol.io/) 服务器，装上之后 **Cursor、Windsurf、Claude Desktop、Claude Code** 都能直接连接蓝湖。AI 可以读取设计稿、提取 HTML/CSS、解析 PRD、下载切图，全程不用离开编辑器。
 
-> 基于 [MrDgbot/lanhu-mcp](https://github.com/MrDgbot/lanhu-mcp) 的独立包，npm 已发布 `@miantj/mcp-lanhu@2.1.0`。安装用 `npx -y @miantj/mcp-lanhu`。原包 `mcp-lanhu` 不会自动切换。
+> 基于 [MrDgbot/lanhu-mcp](https://github.com/MrDgbot/lanhu-mcp) 的独立包，npm 已发布 `@miantj/mcp-lanhu@2.2.0`。安装用 `npx -y @miantj/mcp-lanhu`。原包 `mcp-lanhu` 不会自动切换。
 
 相对原版 `2.0.2`，同一项目四张设计稿的 CSS 标注从 20 条增至 **1,081 条（54 倍）**，252 个独立文本图层与原稿 Sketch 一致。批量分析中位数从 1,844ms 降到 **1,096ms（约 1.68 倍）**。画布结构解析从 384ms 降到 1.32ms。细节见[更新日志](docs/CHANGELOG.md)。
 
