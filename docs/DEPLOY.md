@@ -174,6 +174,8 @@ LOG_LEVEL=debug node dist/server.js
 <a id="npm-publish"></a>
 ## npm 发布
 
+`@miantj/mcp-lanhu@2.1.0` 已于 2026-12-18 手动发布。Trusted Publishing 还未配置时，推送 `main` 不会自动发出下一个版本。
+
 ### 首次发布（维护者手动执行一次）
 
 1. 确认 `npm whoami --registry=https://registry.npmjs.org/` 返回有权使用 `@miantj` 的账号。未登录时运行 `npm login --registry=https://registry.npmjs.org/`。GitHub 同名不代表拥有 npm 作用域。

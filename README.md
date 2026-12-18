@@ -19,7 +19,9 @@
 
 `@miantj/mcp-lanhu` 是蓝湖的 [MCP](https://modelcontextprotocol.io/) 服务器，装上之后 **Cursor、Windsurf、Claude Desktop、Claude Code** 都能直接连接蓝湖。AI 可以读取设计稿、提取 HTML/CSS、解析 PRD、下载切图，全程不用离开编辑器。
 
-> 这是基于 [MrDgbot/lanhu-mcp](https://github.com/MrDgbot/lanhu-mcp) 的独立版本。首次发布前请按[本地部署](docs/DEPLOY.md)运行；发布后用 `npx -y @miantj/mcp-lanhu`。原包 `mcp-lanhu` 不会自动切换到本版本。
+> 基于 [MrDgbot/lanhu-mcp](https://github.com/MrDgbot/lanhu-mcp) 的独立包，npm 已发布 `@miantj/mcp-lanhu@2.1.0`。安装用 `npx -y @miantj/mcp-lanhu`。原包 `mcp-lanhu` 不会自动切换。
+
+相对原版 `2.0.2`，同一项目四张设计稿的 CSS 标注从 20 条增至 **1,081 条（54 倍）**，252 个独立文本图层与原稿 Sketch 一致。批量分析中位数从 1,844ms 降到 **1,096ms（约 1.68 倍）**。画布结构解析从 384ms 降到 1.32ms。整体仍受蓝湖接口和图片下载限制，还没到 10 倍；标注变全也不等于页面已经像素级还原。细节见[更新日志](docs/CHANGELOG.md)。
 
 ### 核心能力
 
@@ -192,7 +194,7 @@ npm test       # 测试
 
 ## 发布
 
-首次需要维护者手动发布并配置 npm Trusted Publishing。之后将版本号和锁文件更新一起推送到 `main`，GitHub Actions 会检查版本、运行测试并发布新包。版本未变或已经发布会跳过，无需推送标签。详见[发布流程](docs/DEPLOY.md#npm-publish)和[更新日志](docs/CHANGELOG.md)。
+`2.1.0` 已手动发布。后续把版本号和锁文件推到 `main` 之前，先在 npm 配好 Trusted Publishing，否则 Actions 不会代发。版本未变或已经发布会跳过，无需推送标签。详见[发布流程](docs/DEPLOY.md#npm-publish)和[更新日志](docs/CHANGELOG.md)。
 
 ## FAQ
 
@@ -203,7 +205,7 @@ A: [Model Context Protocol](https://modelcontextprotocol.io/)，让 AI 助手安
 A: 任何可网页访问的蓝湖账号，通过浏览器 Cookie 认证。
 
 **Q: `analyze` 返回太大怎么办？**
-A: 用 `include` 参数，如 `["tokens"]` 只返回 Design Tokens；不需要 base64 图片时请不要包含 `image`。
+A: 用 `include` 缩小范围，例如 `["tokens"]` 只返回 Design Tokens；不需要预览图时不要包含 `image`。一张复杂稿的结构化标注可以到约 273KB（不含预览图和 HTML）。目前还不能按组件截取。
 
 **Q: 不用 Cursor 也能用？**
 A: 能。支持所有 MCP 客户端。
