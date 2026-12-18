@@ -25,12 +25,50 @@
 
 ### 核心能力
 
-- **设计稿 → 代码**：生成像素级 HTML + CSS，含完整 Design Tokens（颜色、字体、阴影、渐变）
-- **结构化 Design Tokens**：提取所有颜色、字体族/字号/字重、阴影、边框、圆角，按使用频率排序
-- **PRD 驱动开发**：将 PRD 或 Axure 原型交给 AI，需求感知编码
-- **自动切图**：直接从蓝湖提取切图、图标和图片，无需手动导出
-- **并发 + 重试**：多设计稿并行分析，网络异常自动重试
-- **MCP Resources & Prompts**：内置前端开发和设计走查 Prompt 模板
+- **无 DDS / MasterGo 高还原解析**：递归解析嵌套画板与组件，补齐圆角（`paths[0].radius`）、根背景色、旋转分隔线、多段富文本（`text_runs`/下划线）、渐变透明度与模糊、同组件 SVG 复用与未切图图标折叠
+- **Flex / 盒模型布局反推（`structured_layout`）**：从嵌套几何自动推导出 `flex-row`/`flex-col`、`justify`/`items`、`padding` 与 `gap`，无需 AI 对着绝对坐标猜布局
+- **设计系统与统一单位**：提取 `sharedStyle` 团队设计规范与 Hex 色板，支持 `scale` / `unit`（`px` / `rpx`）统一所有输出单位
+- **可控选稿防爆上下文**：`list` 轻量目录 → 名称/ID/唯一子串筛稿（单次上限 5 张）→ 默认精简输出；`stage` 链接不带 `tid` 也能拉全项目目录
+- **PRD / 切图 / 并发重试**：支持 Axure 原型解析、切图提取、并发拉取与异常重试，内置前端开发和设计走查 Prompt 模板
+
+---
+
+## 为什么做这个二开 & 方案对比
+
+社区里已有两个很有代表性的蓝湖 MCP 实现：轻量的 [MrDgbot/lanhu-mcp](https://github.com/MrDgbot/lanhu-mcp)（本仓库上游）和功能很全的 [dsphper/lanhu-mcp](https://github.com/dsphper/lanhu-mcp)。实际前端业务落地中，我们遇到了三类痛点：
+
+1. **大量设计稿来自 MasterGo 且没有 DDS**：原版 `MrDgbot/lanhu-mcp@2.0.2` 在无 DDS / MasterGo 稿上嵌套图层大量丢失、圆角和根背景漏读、整页倒序、未切图图标变成实心黑块，且只输出扁平 `position: absolute` 坐标，AI 还原出的页面走样严重。
+2. **上下文失控与链接/倍率不匹配**：百页大项目误传 `all` 容易灌爆上下文；分享出来的 `stage` 链接经常不带 `tid`；前端工程同时存在 `375px`、`750px` 和小程序 `750rpx` 多种基准，原版写死倍率且 Tokens 与标注单位混用。
+3. **团队需要零安装轻客户端**：希望开发者一行 `npx` 即装即用、只占 3 个精简工具位，而不必为每个前端本机维护 Python 虚拟环境 + 数百 MB 的 Playwright/Chromium。
+
+因此基于 `MrDgbot/lanhu-mcp` 的纯 Node.js/TypeScript 极简底座做深度二开，重点攻克 **无 DDS/MasterGo 还原度、Flex 布局反推、多倍率/单位统一与防爆上下文**。
+
+### 三方横向对比
+
+| 维度 | `@miantj/mcp-lanhu`（当前 `2.2.0`） | [MrDgbot/lanhu-mcp](https://github.com/MrDgbot/lanhu-mcp)（上游 `2.0.2`） | [dsphper/lanhu-mcp](https://github.com/dsphper/lanhu-mcp) |
+|---|---|---|---|
+| **技术栈与安装** | Node.js ≥20 + TS（2 依赖），`npx` 零安装 | Node.js ≥20 + TS（2 依赖），`npx` 零安装 | Python 3.10+ + FastMCP + Playwright/Chromium + Pillow，需本地装脚本/浏览器 |
+| **工具面大小** | 3 个核心工具（极低 tool schema 占用） | 3 个核心工具 | 17~18 个工具（含设计、区域裁剪、团队留言板等） |
+| **无 DDS / MasterGo 还原度** | ✅ 深度适配（圆角/背景/正序/富文本/`sharedStyle`/SVG复用/图标折叠/单边线提示） | ⚠️ 仅顶层少量图层，缺圆角与嵌套坐标修复 | ✅ 支持区域截图与结构提取，偏重视觉裁剪路线 |
+| **布局输出形式** | ✅ 几何反推 Flex + Padding + Gap 树（`structured_layout`）+ 绝对坐标标注 | 仅扁平 `position: absolute` 坐标 | 文本块/区域截图 + 标注信息 |
+| **多倍率与单位** | ✅ `scale` / `unit`（`px` / `rpx`）全局统一 | ❌ 写死按设备倍率，且树/Tokens 与标注单位混用 | 按像素/区域输出，无内置 `rpx` 切换 |
+| **防爆上下文与选稿** | ✅ 目录→筛选→上限 5 张、默认去 `html`、`stage` 无 `tid` 也可列全项目 | ⚠️ 默认带 `html`，`all` 易整项目灌爆，缺 `tid` 报错 | ✅ 支持版本快照固定、长页切块与区域裁剪 |
+| **长页截图 / 本地缓存 / 协作** | ❌ 暂无持久化版本缓存、无无头浏览器局部裁剪与留言板 | ❌ 无 | ✅ Playwright 长页/区域裁剪、版本化磁盘缓存、多账号隔离、留言板/飞书通知 |
+
+### 各自的优缺点与选型建议
+
+- **`@miantj/mcp-lanhu`（当前项目）**
+  - **优点**：`npx` 零安装、零浏览器依赖、工具精简；针对国内常见的 **MasterGo 无 DDS 移动端/H5/小程序稿** 还原度与布局可读性大幅领先，上下文克制。
+  - **局限**：暂无持久化版本缓存与按组件/区域裁剪截图，超长 Axure 原型可视化不如带 Playwright 的方案；MasterGo JSON 本身未导出的单边分割线方向和未切图矢量路径仍需配合预览图核对。
+  - **适合**：日常使用 Cursor / Claude Code / Windsurf 做前端与小程序页面还原、希望开箱即用且不折腾 Python/Chromium 的团队。
+- **`MrDgbot/lanhu-mcp`（上游原版）**
+  - **优点**：架构干净轻量，确立了 3 工具极简设计与 `npx` 零安装范式。
+  - **局限**：对嵌套画板、MasterGo 导出格式、无 DDS 布局推理和大项目上下文保护覆盖不足。
+  - **适合**：仅需查看标准 DDS 稿或轻度尝鲜。
+- **`dsphper/lanhu-mcp`**
+  - **优点**：能力最全面，Playwright 渲染 + 局部区域视觉裁剪 + 版本缓存 + 多账号 + 团队协作留言板非常成熟。
+  - **局限**：部署链路重（Python + Chromium），工具数量多，对只想要轻量“设计稿 → 前端代码”的个人/团队显得偏重。
+  - **适合**：重度解析超长 Axure 原型、需要局部高清截图证据、多账号服务端部署或团队 AI 留言协作的场景。
 
 ---
 
@@ -122,21 +160,28 @@ DDS 不可用时，`html_source: "sketch"` 表示回退 HTML，`layout_source: "
 **Design Tokens 输出示例：**
 
 ```
-=== Design Tokens ===
+=== Design Tokens (scale: @2x, unit: px) ===
 
-Colors (12 unique):
-  rgba(140,140,140,1) x48
-  rgba(255,255,255,1) x28
-  rgba(51,51,51,1) x12
+Colors (14 unique):
+  rgba(153,153,153,1) (#999999) x29
+  rgba(51,51,51,1) (#333333) x23
+  rgba(241,54,133,1) (#f13685) x6
   ...
 
 Fonts (7 unique):
-  Source Han Sans CN / Regular / 14px x25
-  PingFang SC / Bold / 10px x3
+  PingFang SC / 400 / 12px x18
+  PingFang SC / 500 / 16px x3
   ...
 
-Shadows (3 unique):
-  rgba(0,81,187,0.03) 0px 0px 0px 1px x3
+Border Radius (4 unique):
+  100px x7
+  8px x3
+  ...
+
+Design System Styles (14 unique):
+  fill: 中性色/black8-#333333 x11
+  text: 32/32-加粗 x3
+  stroke: 品牌色v1.0/主题色-C5-#f13685 x3
   ...
 ```
 
@@ -147,7 +192,7 @@ Shadows (3 unique):
 | `list` | 列出 PRD 所有页面 |
 | `analyze` | PRD/原型 → 结构化分析（默认） |
 
-### `lanhu_resolve_invite` — 解析邀请链接
+### `lanhu_resolve_invite_link` — 解析邀请链接
 
 将蓝湖分享链接解析为可用的项目 URL。
 
@@ -198,7 +243,7 @@ npm test       # 测试
 
 ## 发布
 
-`2.1.0` 已手动发布。后续把版本号和锁文件推到 `main` 之前，先在 npm 配好 Trusted Publishing，否则 Actions 不会代发。版本未变或已经发布会跳过，无需推送标签。详见[发布流程](docs/DEPLOY.md#npm-publish)和[更新日志](docs/CHANGELOG.md)。
+`2.2.0` 已手动发布。后续把版本号和锁文件推到 `main` 之前，先在 npm 配好 Trusted Publishing，否则 Actions 不会代发。版本未变或已经发布会跳过，无需推送标签。详见[发布流程](docs/DEPLOY.md#npm-publish)和[更新日志](docs/CHANGELOG.md)。
 
 ## FAQ
 

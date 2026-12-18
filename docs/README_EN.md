@@ -29,9 +29,29 @@ A powerful [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) serv
 - 🎨 **UI Design Support**: Auto-download designs, smart slice extraction, semantic naming; get precise font-size/spacing/color/font parameters with HTML+CSS code output
 - ⚡ **Performance**: Reuse listed version IDs and fetch requested previews, Sketch and DDS data concurrently.
 
-This fork of [MrDgbot/lanhu-mcp](https://github.com/MrDgbot/lanhu-mcp) is published as `@miantj/mcp-lanhu@2.1.0`. Install with `npx -y @miantj/mcp-lanhu`. Existing `mcp-lanhu` installs do not switch over.
+This fork of [MrDgbot/lanhu-mcp](https://github.com/MrDgbot/lanhu-mcp) is published as `@miantj/mcp-lanhu@2.2.0`. Install with `npx -y @miantj/mcp-lanhu`. Existing `mcp-lanhu` installs do not switch over.
 
-Against `mcp-lanhu@2.0.2` on the same four designs: CSS annotations went from 20 to **1,081 (54×)**, and **252/252** standalone text layers matched the raw Sketch JSON. Median batch analysis dropped from 1,844ms to **1,096ms (~1.68×)**. Canvas-structure parsing dropped from 384ms to 1.32ms. End-to-end time is still bounded by Lanhu and image downloads, short of a 10× goal. More annotations are not the same as pixel-perfect pages. See the [changelog](CHANGELOG.md).
+Against `mcp-lanhu@2.0.2` on the same four designs: CSS annotations went from 20 to **1,081 (54×)**, and **252/252** standalone text layers matched the raw Sketch JSON. Median batch analysis dropped from 1,844ms to **1,096ms (~1.68×)**. Canvas-structure parsing dropped from 384ms to 1.32ms. In `2.2.0`, we further added full MasterGo non-DDS fidelity fixes, Flexbox/box-model layout inference (`structured_layout`), unified `scale`/`unit` (`px`/`rpx`), catalog-first context guards, and `tid`-free `stage` catalog listing. See the [changelog](CHANGELOG.md).
+
+---
+
+## 🔀 Why This Fork & Comparison
+
+There are two well-known Lanhu MCP servers in the community: the lightweight [MrDgbot/lanhu-mcp](https://github.com/MrDgbot/lanhu-mcp) (this fork's upstream) and the full-featured [dsphper/lanhu-mcp](https://github.com/dsphper/lanhu-mcp). We forked `MrDgbot/lanhu-mcp` to keep its zero-install `npx` / 3-tool Node.js footprint while solving real-world frontend fidelity and context issues on non-DDS MasterGo designs.
+
+| Dimension | `@miantj/mcp-lanhu` (`2.2.0`) | [MrDgbot/lanhu-mcp](https://github.com/MrDgbot/lanhu-mcp) (`2.0.2`) | [dsphper/lanhu-mcp](https://github.com/dsphper/lanhu-mcp) |
+|---|---|---|---|
+| **Stack & Install** | Node.js ≥20 + TS (2 deps), zero-install `npx` | Node.js ≥20 + TS (2 deps), zero-install `npx` | Python 3.10+ + FastMCP + Playwright/Chromium + Pillow |
+| **Tool Surface** | 3 unified tools (minimal schema overhead) | 3 unified tools | 17–18 tools (designs, region crops, team board) |
+| **Non-DDS / MasterGo Fidelity** | ✅ Full support (`paths[0].radius`, root bg, forward order, rich-text `runs`, `sharedStyle`, SVG reuse, icon folding, hairline side hints) | ⚠️ Loses nested layers, radii, root bg & order | ✅ Strong visual evidence via Playwright crops |
+| **Layout Output** | ✅ Inferred Flex/box-model tree (`structured_layout`) + absolute CSS | Flat `position: absolute` coordinates only | Region crops + text blocks / specs |
+| **Scale & Units** | ✅ Unified `scale` & `unit` (`px` / `rpx`) across all outputs | ❌ Fixed device scale; mixed raw/logical units | Pixel-based; no built-in `rpx` baseline |
+| **Context Guards & URLs** | ✅ `list` → filter (max 5), no default `html`, `stage` works without `tid` | ⚠️ Default `html`, `all` floods context, fails without `tid` | ✅ Pinned snapshots, tiled long pages & region crops |
+| **Browser Crops / Disk Cache / Collab** | ❌ No persistent version cache, headless crop, or message board yet | ❌ No | ✅ Playwright tiles/crops, versioned multi-account cache, `lanhu_say*` board |
+
+- **Choose `@miantj/mcp-lanhu`** for zero-install `npx` setup and high-fidelity frontend/mini-program code generation from non-DDS MasterGo/Sketch designs without installing Python or Chromium.
+- **Choose `dsphper/lanhu-mcp`** when you need headless Playwright rendering, ultra-long Axure prototype tiling/region crops, versioned disk caching, multi-account server hosting, or AI team message-board workflows.
+- **Choose `MrDgbot/lanhu-mcp`** only if you want the original upstream baseline on standard DDS-enabled projects.
 
 🎯 **Works with**:
 - ✅ Cursor + Lanhu
@@ -170,9 +190,9 @@ Unified design tool with `mode` parameter:
 
 | Mode | Description |
 |------|-------------|
-| `list` | List all design images in a project |
-| `analyze` | Design → HTML + CSS + Design Tokens (default) |
-| `tokens` | Extract design tokens only (fonts, colors, shadows) |
+| `list` | Lightweight catalog (`index` / `id` / `name` / size); start here when unsure which design to open |
+| `analyze` | **Selected design(s) only** (default); `all` + `image_id` focuses that design; up to 5 without focus, larger projects return catalog |
+| `tokens` | Extract design tokens only (fonts, colors, borders, radii, `sharedStyle`) |
 | `slices` | Extract icon & image assets for download |
 
 When unsure which artboard to open: call `mode=list` for the catalog, match by name/id, then `analyze` only those designs (max 5). `stage` URLs can fetch the full project catalog even without `tid`; `design_names='all'` with `image_id` focuses that design, and without `image_id` it only runs when the catalog fits the batch limit.
@@ -192,7 +212,7 @@ When `html_source` is `sketch`, nested HTML uses parent-relative coordinates for
 | `list` | List all pages in a PRD document |
 | `analyze` | PRD / Axure → Structured analysis (default) |
 
-### `lanhu_resolve_invite` — Resolve Invite Links
+### `lanhu_resolve_invite_link` — Resolve Invite Links
 
 Parse Lanhu invite/share links into usable project URLs.
 
@@ -231,7 +251,7 @@ npm run dev      # Dev mode
 
 ## Publishing
 
-`2.1.0` is already on npm. Before later releases from `main`, add a GitHub Actions trusted publisher on the package: owner `miantj`, repository `lanhu-mcp`, workflow `publish.yml`, no environment. Until that is set, Actions will not publish.
+`2.2.0` is already on npm. Before later releases from `main`, add a GitHub Actions trusted publisher on the package: owner `miantj`, repository `lanhu-mcp`, workflow `publish.yml`, no environment. Until that is set, Actions will not publish.
 
 For later releases, run `npm version patch --no-git-tag-version`, update the [changelog](CHANGELOG.md) and push the manifest and lockfile to `main`. The workflow skips unchanged or already published versions. New releases run checks and tests, then build via `prepublishOnly` before publishing. No Git tag or long-lived npm token is needed.
 
