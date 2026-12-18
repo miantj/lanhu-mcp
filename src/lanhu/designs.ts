@@ -3,6 +3,7 @@ import {
   parseLanhuUrl,
   pickNestedString,
 } from "./client.js";
+import { lookupTeamId, rememberTeamId } from "./tid-cache.js";
 import {
   type LanhuDesignListResult,
   type LanhuDesignSchemaJsonResult,
@@ -295,9 +296,17 @@ export async function listDesigns(
   client: LanhuClient,
   input: string | LanhuUrlParams,
 ): Promise<LanhuDesignListResult> {
-  const params = typeof input === "string" ? parseLanhuUrl(input) : input;
+  let params = typeof input === "string" ? parseLanhuUrl(input) : { ...input };
 
-  if (params.docId && isDetailDetachUrl(params)) {
+  if (!params.teamId) {
+    const cached = lookupTeamId(params.projectId);
+    if (cached) {
+      params = { ...params, teamId: cached };
+    }
+  }
+
+  const fetchSingleDocumentCatalog = async (): Promise<LanhuDesignListResult> => {
+    const docId = params.docId!;
     const projectInfo = params.teamId
       ? await client.getProjectMultiInfo(params.projectId, params.teamId, {
         img_limit: 1,
@@ -305,8 +314,11 @@ export async function listDesigns(
       })
       : undefined;
     const documentInfo = params.teamId
-      ? await client.getDesignDocument(params.docId, params.teamId, params.projectId)
-      : await client.getDocumentInfo(params.projectId, params.docId);
+      ? await client.getDesignDocument(docId, params.teamId, params.projectId)
+      : await client.getDocumentInfo(params.projectId, docId);
+    if (params.teamId) {
+      rememberTeamId(params.projectId, params.teamId);
+    }
     return {
       status: "success",
       projectName: projectInfo ? getProjectName(projectInfo) ?? getProjectName(documentInfo) : getProjectName(documentInfo),
@@ -315,30 +327,49 @@ export async function listDesigns(
       source: "detailDetach",
       params,
     };
-  }
-
-  if (!params.teamId) {
-    throw new Error("URL parsing failed: missing required param tid (team_id)");
-  }
-
-  const payload = await client.getLanhuPayload<LanhuProjectImagesPayload>("/api/project/images", {
-    project_id: params.projectId,
-    team_id: params.teamId,
-    dds_status: 1,
-    position: 1,
-    show_cb_src: 1,
-    comment: 1,
-  });
-
-  const images = Array.isArray(payload.images) ? payload.images : [];
-  return {
-    status: "success",
-    projectName: asString(payload.name),
-    totalDesigns: images.length,
-    designs: images.map((image, index) => mapProjectImageToDesignSummary(image, index + 1)),
-    source: "projectImages",
-    params,
   };
+
+  if (params.docId && isDetailDetachUrl(params)) {
+    return fetchSingleDocumentCatalog();
+  }
+
+  if (params.teamId) {
+    rememberTeamId(params.projectId, params.teamId);
+  }
+
+  try {
+    const payload = await client.getLanhuPayload<LanhuProjectImagesPayload>("/api/project/images", {
+      project_id: params.projectId,
+      ...(params.teamId ? { team_id: params.teamId } : {}),
+      dds_status: 1,
+      position: 1,
+      show_cb_src: 1,
+      comment: 1,
+    });
+
+    const discoveredTeamId = asString((payload as UnknownRecord).team_id);
+    if (discoveredTeamId && !params.teamId) {
+      rememberTeamId(params.projectId, discoveredTeamId);
+      params = { ...params, teamId: discoveredTeamId };
+    }
+
+    const images = Array.isArray(payload.images) ? payload.images : [];
+    return {
+      status: "success",
+      projectName: asString(payload.name),
+      totalDesigns: images.length,
+      designs: images.map((image, index) => mapProjectImageToDesignSummary(image, index + 1)),
+      source: "projectImages",
+      params,
+    };
+  } catch (error) {
+    // Some team-scoped projects may still reject /api/project/images without team_id;
+    // when a concrete image_id is present, fall back gracefully to single-document catalog.
+    if (!params.teamId && params.docId) {
+      return fetchSingleDocumentCatalog();
+    }
+    throw error;
+  }
 }
 
 export async function getDesignSchemaJson(

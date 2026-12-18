@@ -13,6 +13,8 @@ export interface NormalizedSketchTextStyle {
   fontPostScriptName?: string;
   fontWeight?: string | number;
   italic?: boolean;
+  underline?: boolean;
+  strikethrough?: boolean;
   alignment?: string;
   lineHeight?: number;
   letterSpacing?: number;
@@ -95,6 +97,14 @@ function normalizeStyle(source: UnknownRecord, nestedFont?: UnknownRecord): Norm
   const explicitItalic = asBoolean(source.italic) ?? asBoolean(font.italic);
   const italic = explicitItalic ??
     (styleName ? styleName.toLowerCase().includes("italic") : undefined);
+  const rawUnderline = source.underline ?? font.underline;
+  const underline = rawUnderline === true || (typeof rawUnderline === "number" && rawUnderline > 0)
+    ? true
+    : undefined;
+  const rawStrike = source.linethrough ?? font.linethrough ?? source.strikethrough ?? font.strikethrough;
+  const strikethrough = rawStrike === true || (typeof rawStrike === "number" && rawStrike > 0)
+    ? true
+    : undefined;
   const color = isRecord(source.color)
     ? source.color
     : isRecord(font.color)
@@ -115,6 +125,8 @@ function normalizeStyle(source: UnknownRecord, nestedFont?: UnknownRecord): Norm
       bold,
     ),
     italic,
+    ...(underline ? { underline } : {}),
+    ...(strikethrough ? { strikethrough } : {}),
     alignment: asString(source.justification) ??
       asString(source.alignment) ??
       asString(source.align) ??
@@ -135,6 +147,8 @@ function mergeStyles(runs: NormalizedSketchTextRun[]): NormalizedSketchTextStyle
     "fontPostScriptName",
     "fontWeight",
     "italic",
+    "underline",
+    "strikethrough",
     "alignment",
     "lineHeight",
     "letterSpacing",
@@ -226,12 +240,26 @@ export function normalizeSketchTextLayer(
   if (text && modernValue !== undefined) {
     const textStyle = isRecord(text.style) ? text.style : {};
     const font = isRecord(textStyle.font) ? textStyle.font : {};
-    const style = normalizeStyle({ ...font, color: textStyle.color }, font);
-    const run = { text: modernValue, ...style };
+    const baseStyle = normalizeStyle({ ...font, color: textStyle.color }, font);
+
+    const rawStyles = Array.isArray(text.styles) ? text.styles.filter(isRecord) : [];
+    const parsedRuns: NormalizedSketchTextRun[] = [];
+    for (const item of rawStyles) {
+      const content = asString(item.content) ?? asString(item.text) ?? asString(item.value);
+      if (content === undefined || content.length === 0) continue;
+      const itemFont = isRecord(item.font) ? item.font : {};
+      const itemStyle = normalizeStyle({ ...itemFont, color: item.color ?? textStyle.color }, itemFont);
+      parsedRuns.push({ text: content, ...itemStyle });
+    }
+
+    const runs = parsedRuns.length > 0 ? parsedRuns : [{ text: modernValue, ...baseStyle }];
+    const style = parsedRuns.length > 0
+      ? { ...baseStyle, ...mergeStyles([parsedRuns[0]]) }
+      : baseStyle;
     return {
       value: {
         text: modernValue,
-        runs: [run],
+        runs,
         style,
         fontName: style.fontFamily ?? style.fontPostScriptName,
         source: "layer-text",
@@ -304,18 +332,66 @@ export function collectSketchTextWarnings(sketch: UnknownRecord): string[] {
   return [...warnings];
 }
 
+const RGBA_PATTERN =
+  /^(rgba?)\(\s*([+-]?\d*\.?\d+)\s*,\s*([+-]?\d*\.?\d+)\s*,\s*([+-]?\d*\.?\d+)(?:\s*,\s*([+-]?\d*\.?\d+))?\s*\)$/i;
+
+function clampChannel(value: number): number {
+  return Math.max(0, Math.min(255, Math.round(value)));
+}
+
+function roundAlpha(alpha: number): number {
+  return Math.round(Math.max(0, Math.min(1, alpha)) * 1000) / 1000;
+}
+
+export function normalizeCssColor(raw: string, opacity = 100): string {
+  const trimmed = raw.trim();
+  const match = trimmed.match(RGBA_PATTERN);
+  if (!match) return trimmed;
+  const fn = match[1].toLowerCase();
+  const r = clampChannel(Number(match[2]));
+  const g = clampChannel(Number(match[3]));
+  const b = clampChannel(Number(match[4]));
+  const baseAlpha = match[5] !== undefined ? Number(match[5]) : 1;
+  const finalAlpha = roundAlpha(baseAlpha * Math.max(0, Math.min(1, opacity / 100)));
+  if (fn === "rgba" || finalAlpha < 1) {
+    return `rgba(${r},${g},${b},${finalAlpha})`;
+  }
+  return `rgb(${r},${g},${b})`;
+}
+
+export function cssColorToHex(css: string): string | undefined {
+  const trimmed = css.trim();
+  if (/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(trimmed)) {
+    return trimmed.toLowerCase();
+  }
+  const match = trimmed.match(RGBA_PATTERN);
+  if (!match) return undefined;
+  const alpha = match[5] !== undefined ? Number(match[5]) : 1;
+  if (alpha < 0.999) return undefined;
+  const toHex = (n: number): string => clampChannel(n).toString(16).padStart(2, "0");
+  return `#${toHex(Number(match[2]))}${toHex(Number(match[3]))}${toHex(Number(match[4]))}`;
+}
+
 export function sketchColorToCss(color: UnknownRecord | undefined, opacity = 100): string | undefined {
   if (!color) return undefined;
-  if (typeof color.value === "string" && color.value.trim()) return color.value;
+  if (typeof color.value === "string" && color.value.trim()) {
+    return normalizeCssColor(color.value, opacity);
+  }
   const hasChannels = ["red", "r", "green", "g", "blue", "b"].some((key) => key in color);
   if (!hasChannels) return undefined;
-  const r = Math.round(asNumber(color.red ?? color.r) ?? 0);
-  const g = Math.round(asNumber(color.green ?? color.g) ?? 0);
-  const b = Math.round(asNumber(color.blue ?? color.b) ?? 0);
+  const rawR = asNumber(color.red ?? color.r) ?? 0;
+  const rawG = asNumber(color.green ?? color.g) ?? 0;
+  const rawB = asNumber(color.blue ?? color.b) ?? 0;
+  const isPercentage = color.type === "percentage" ||
+    (rawR <= 1 && rawG <= 1 && rawB <= 1 && (rawR !== Math.trunc(rawR) || rawG !== Math.trunc(rawG) || rawB !== Math.trunc(rawB)));
+  const factor = isPercentage ? 255 : 1;
+  const r = clampChannel(rawR * factor);
+  const g = clampChannel(rawG * factor);
+  const b = clampChannel(rawB * factor);
   const rawAlpha = asNumber(color.alpha ?? color.a) ?? 1;
   const alpha = Math.max(0, Math.min(1, rawAlpha > 1 ? rawAlpha / 255 : rawAlpha)) *
     Math.max(0, Math.min(1, opacity / 100));
-  const roundedAlpha = Math.round(alpha * 1000) / 1000;
+  const roundedAlpha = roundAlpha(alpha);
   return roundedAlpha < 1
     ? `rgba(${r},${g},${b},${roundedAlpha})`
     : `rgb(${r},${g},${b})`;

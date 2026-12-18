@@ -1,17 +1,34 @@
 import type { UnknownRecord } from "../shared/types.js";
-import { linearGradient, sketchShadow } from "./sketch-style.js";
 import {
+  extractArtboardRadius,
+  extractRootBackground,
+  formatLength,
+  inspectUnexportedIconSymbol,
+  linearGradient,
+  sketchShadow,
+  type CssUnit,
+} from "./sketch-style.js";
+import {
+  formatSharedStyle,
   getSketchLayerFrame,
   getSketchLayerType,
+  getSketchSharedStyle,
+  isMasterGoSketch,
   isRecord,
   isSketchLayerVisible,
   resolveSketchStructure,
 } from "./sketch-structure.js";
 import {
+  cssColorToHex,
   normalizeSketchTextLayer,
   sketchColorToCss,
   type NormalizedSketchTextStyle,
 } from "./sketch-text.js";
+
+export interface TokenFormatOptions {
+  scale?: number;
+  unit?: CssUnit;
+}
 
 function asNumber(value: unknown, fallback = 0): number {
   if (typeof value === "number" && Number.isFinite(value)) {
@@ -28,6 +45,10 @@ function asString(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
+function scaleNum(value: number, scale: number): number {
+  return Math.round((value / scale) * 10) / 10;
+}
+
 function getDimensions(obj: UnknownRecord): { x: number; y: number; w: number; h: number } {
   const frame = getSketchLayerFrame(obj);
   return {
@@ -38,13 +59,25 @@ function getDimensions(obj: UnknownRecord): { x: number; y: number; w: number; h
   };
 }
 
-function simplifyBorder(border: UnknownRecord): string | undefined {
+function formatColorToken(css: string): string {
+  const hex = cssColorToHex(css);
+  if (hex && hex !== css.toLowerCase()) {
+    return `${css} (${hex})`;
+  }
+  return css;
+}
+
+function simplifyBorder(border: UnknownRecord, scale = 1, unit: CssUnit = "px"): string | undefined {
   if (border.isEnabled === false) {
     return undefined;
   }
   const color = isRecord(border.color) ? border.color : {};
+  const colorStr = sketchColorToCss(color) ?? (asString(color.value) || "unknown");
   const positionMap: Record<string, string> = { 内边框: "inside", 外边框: "outside", 中心边框: "center" };
-  return `${asNumber(border.thickness, 1)}px ${positionMap[asString(border.position)] ?? (asString(border.position) || "center")} ${asString(color.value) || "unknown"}`;
+  const rawPos = asString(border.lineAlignment) || asString(border.position);
+  const pos = positionMap[rawPos] ?? (rawPos || "center");
+  const rawWidth = border.width ?? border.thickness ?? 1;
+  return `${formatLength(asNumber(rawWidth, 1), scale, unit)} ${pos} ${colorStr}`;
 }
 
 export type LayerDepth = number | "all";
@@ -58,25 +91,33 @@ export interface LayerTreeResult {
 export function extractLayerTreeResult(
   sketch: UnknownRecord,
   maxDepth: LayerDepth = 4,
+  options: TokenFormatOptions = {},
 ): LayerTreeResult {
+  const scale = options.scale && options.scale > 0 ? options.scale : 1;
+  const unit: CssUnit = options.unit ?? "px";
   const structure = resolveSketchStructure(sketch);
   const textOptions = { allowLegacyLayerName: structure.kind === "info" };
 
   const lines: string[] = [];
   let truncated = false;
 
-  const formatStyleBrief = (style: UnknownRecord): string => {
+  const formatStyleBrief = (layer: UnknownRecord, style: UnknownRecord): string => {
     const parts: string[] = [];
     const fills = Array.isArray(style.fills) ? style.fills.filter(isRecord) : [];
     for (const fill of fills) {
       if (fill.isEnabled === false) continue;
       const color = isRecord(fill.color) ? fill.color : {};
       if (Object.keys(color).length > 0) {
-        parts.push(`fill:${asString(color.value) || "rgba(?)"}`);
+        const css = sketchColorToCss(color) ?? "rgba(?)";
+        parts.push(`fill:${css}`);
       }
       if (fill.gradient) {
         parts.push(`gradient:${asString(isRecord(fill.gradient) ? fill.gradient.type : undefined) || "linear"}`);
       }
+    }
+    const radius = extractArtboardRadius(layer, scale, unit);
+    if (radius) {
+      parts.push(`radius:${radius}`);
     }
     const borders = Array.isArray(style.borders) ? style.borders.filter(isRecord) : [];
     if (borders.some((border) => border.isEnabled !== false)) {
@@ -86,6 +127,8 @@ export function extractLayerTreeResult(
     if (shadows.some((shadow) => shadow.isEnabled !== false)) {
       parts.push(`shadow:${shadows.length}`);
     }
+    const tokenText = formatSharedStyle(getSketchSharedStyle(layer));
+    if (tokenText) parts.push(`token:${tokenText}`);
     return parts.join(" ");
   };
 
@@ -102,7 +145,12 @@ export function extractLayerTreeResult(
     const name = asString(layer.name) || "?";
     const sublayers = Array.isArray(layer.layers) ? layer.layers.filter(isRecord) : [];
     const style = isRecord(layer.style) ? layer.style : {};
-    let line = `${"  ".repeat(depth)}${type}: ${name} (${Math.round(dimensions.w)}x${Math.round(dimensions.h)} @${Math.round(dimensions.x)},${Math.round(dimensions.y)})`;
+    const w = scale === 1 ? Math.round(dimensions.w) : scaleNum(dimensions.w, scale);
+    const h = scale === 1 ? Math.round(dimensions.h) : scaleNum(dimensions.h, scale);
+    const x = scale === 1 ? Math.round(dimensions.x) : scaleNum(dimensions.x, scale);
+    const y = scale === 1 ? Math.round(dimensions.y) : scaleNum(dimensions.y, scale);
+    const unitSuffix = options.unit ? unit : "";
+    let line = `${"  ".repeat(depth)}${type}: ${name} (${w}x${h}${unitSuffix} @${x},${y})`;
 
     if (type === "textLayer") {
       const rawValue = normalizeSketchTextLayer(layer, textOptions).value?.text ?? "";
@@ -112,7 +160,7 @@ export function extractLayerTreeResult(
       }
     }
 
-    const styleBrief = formatStyleBrief(style);
+    const styleBrief = formatStyleBrief(layer, style);
     if (styleBrief) {
       line += ` [${styleBrief}]`;
     }
@@ -131,7 +179,12 @@ export function extractLayerTreeResult(
     : structure.kind === "board"
       ? "Board"
       : "Legacy Sketch";
-  lines.push(`${rootType}: ${structure.name} (${Math.round(structure.width)}x${Math.round(structure.height)})`);
+  const rootW = scale === 1 ? Math.round(structure.width) : scaleNum(structure.width, scale);
+  const rootH = scale === 1 ? Math.round(structure.height) : scaleNum(structure.height, scale);
+  const rootBg = extractRootBackground(structure);
+  const rootBgText = rootBg ? ` [bg:${rootBg}]` : "";
+  const rootUnitSuffix = options.unit ? unit : "";
+  lines.push(`${rootType}: ${structure.name} (${rootW}x${rootH}${rootUnitSuffix})${rootBgText}`);
   lines.push(`Total layers: ${structure.layers.length}`);
   lines.push("");
 
@@ -145,8 +198,12 @@ export function extractLayerTreeResult(
   return { tree: lines.join("\n"), truncated, depth: maxDepth };
 }
 
-export function extractLayerTree(sketch: UnknownRecord, maxDepth: LayerDepth = 4): string {
-  return extractLayerTreeResult(sketch, maxDepth).tree;
+export function extractLayerTree(
+  sketch: UnknownRecord,
+  maxDepth: LayerDepth = 4,
+  options: TokenFormatOptions = {},
+): string {
+  return extractLayerTreeResult(sketch, maxDepth, options).tree;
 }
 
 export interface DesignTokensResult {
@@ -154,8 +211,14 @@ export interface DesignTokensResult {
   warnings: string[];
 }
 
-export function extractDesignTokensResult(sketch: UnknownRecord): DesignTokensResult {
+export function extractDesignTokensResult(
+  sketch: UnknownRecord,
+  options: TokenFormatOptions = {},
+): DesignTokensResult {
+  const scale = options.scale && options.scale > 0 ? options.scale : 1;
+  const unit: CssUnit = options.unit ?? "px";
   const structure = resolveSketchStructure(sketch);
+  const masterGo = isMasterGoSketch(sketch);
   const textOptions = { allowLegacyLayerName: structure.kind === "info" };
   const colors = new Map<string, number>();
   const fonts = new Map<string, number>();
@@ -163,6 +226,7 @@ export function extractDesignTokensResult(sketch: UnknownRecord): DesignTokensRe
   const shadows = new Map<string, number>();
   const radii = new Map<string, number>();
   const borders = new Map<string, number>();
+  const sharedStyles = new Map<string, number>();
   const warnings = new Set<string>();
 
   const addTo = (map: Map<string, number>, key: string): void => {
@@ -172,7 +236,9 @@ export function extractDesignTokensResult(sketch: UnknownRecord): DesignTokensRe
   const collectColor = (colorObj: unknown): void => {
     if (!isRecord(colorObj)) return;
     const value = sketchColorToCss(colorObj);
-    if (value && !value.includes("undefined") && !value.includes("NaN")) addTo(colors, value);
+    if (value && !value.includes("undefined") && !value.includes("NaN")) {
+      addTo(colors, formatColorToken(value));
+    }
   };
 
   const collectFont = (style: NormalizedSketchTextStyle): void => {
@@ -183,9 +249,28 @@ export function extractDesignTokensResult(sketch: UnknownRecord): DesignTokensRe
     const parts: string[] = [];
     if (name) parts.push(name);
     if (weight !== undefined) parts.push(String(weight));
-    if (size) parts.push(`${size}px`);
+    if (size) parts.push(formatLength(size, scale, unit));
     addTo(fonts, parts.join(" / "));
   };
+
+  const collectSharedStyle = (layer: UnknownRecord): void => {
+    const shared = getSketchSharedStyle(layer);
+    if (!shared) return;
+    if (shared.fill) addTo(sharedStyles, `fill: ${shared.fill}`);
+    if (shared.stroke) addTo(sharedStyles, `stroke: ${shared.stroke}`);
+    if (shared.text) addTo(sharedStyles, `text: ${shared.text}`);
+  };
+
+  // Include root canvas background color/gradient
+  const rootBg = extractRootBackground(structure);
+  if (rootBg) {
+    if (rootBg.startsWith("linear-gradient")) {
+      addTo(gradients, rootBg);
+    } else if (!rootBg.includes("undefined") && !rootBg.includes("NaN")) {
+      addTo(colors, formatColorToken(rootBg));
+    }
+  }
+  collectSharedStyle(structure.root);
 
   const walk = (layer: UnknownRecord): void => {
     if (!isSketchLayerVisible(layer)) return;
@@ -194,6 +279,28 @@ export function extractDesignTokensResult(sketch: UnknownRecord): DesignTokensRe
     const fills = Array.isArray(style.fills) ? style.fills.filter(isRecord) : [];
     const borderList = Array.isArray(style.borders) ? style.borders.filter(isRecord) : [];
     const shadowList = Array.isArray(style.shadows) ? style.shadows.filter(isRecord) : [];
+    const type = getSketchLayerType(layer);
+
+    collectSharedStyle(layer);
+
+    const image = isRecord(layer.image) ? layer.image : undefined;
+    const images = isRecord(layer.images) ? layer.images : undefined;
+    const hasExportedSlice = Boolean(
+      (image && (typeof image.imageUrl === "string" || typeof image.svgUrl === "string")) ||
+      (images && (typeof images.png_xxxhd === "string" || typeof images.svg === "string")),
+    );
+
+    if (masterGo && !hasExportedSlice) {
+      const iconCheck = inspectUnexportedIconSymbol(layer);
+      if (iconCheck.isIcon) {
+        if (iconCheck.color) addTo(colors, formatColorToken(iconCheck.color));
+        if (iconCheck.sharedStyle) {
+          if (iconCheck.sharedStyle.fill) addTo(sharedStyles, `fill: ${iconCheck.sharedStyle.fill}`);
+          if (iconCheck.sharedStyle.stroke) addTo(sharedStyles, `stroke: ${iconCheck.sharedStyle.stroke}`);
+        }
+        return;
+      }
+    }
 
     // Collect fill colors and gradients
     for (const fill of fills) {
@@ -209,31 +316,24 @@ export function extractDesignTokensResult(sketch: UnknownRecord): DesignTokensRe
     // Collect border colors
     for (const border of borderList) {
       if (border.isEnabled === false) continue;
-      const simplified = simplifyBorder(border);
+      const simplified = simplifyBorder(border, scale, unit);
       if (simplified) addTo(borders, simplified);
     }
 
     // Collect shadow tokens
     for (const shadow of shadowList) {
       if (shadow.isEnabled === false) continue;
-      const simplified = sketchShadow(shadow, 1);
+      const simplified = sketchShadow(shadow, scale, unit);
       if (simplified) addTo(shadows, simplified);
     }
 
-    // Collect border radius
-    if (Array.isArray(layer.radius) && layer.radius.length > 0) {
-      const vals = (layer.radius as unknown[]).map((v) => asNumber(v));
-      const unique = [...new Set(vals)];
-      if (unique.length === 1) {
-        if (unique[0] !== 0) addTo(radii, `${unique[0]}px`);
-      } else {
-        addTo(radii, vals.map((v) => `${v}px`).join(" "));
-      }
-    } else if (typeof layer.radius === "number" && layer.radius !== 0) {
-      addTo(radii, `${layer.radius}px`);
+    // Collect border radius (supports both layer.radius and MasterGo paths[0].radius)
+    const radius = extractArtboardRadius(layer, scale, unit);
+    if (radius) {
+      addTo(radii, radius);
     }
 
-    if (getSketchLayerType(layer) === "textLayer") {
+    if (type === "textLayer") {
       const normalized = normalizeSketchTextLayer(layer, textOptions);
       for (const warning of normalized.tokenWarnings) warnings.add(warning);
       if (normalized.value) {
@@ -243,6 +343,9 @@ export function extractDesignTokensResult(sketch: UnknownRecord): DesignTokensRe
         }
       }
     }
+
+    // Exported slice symbols are self-contained assets; skip descending into internal vector fragments.
+    if (hasExportedSlice) return;
 
     const children = Array.isArray(layer.layers) ? layer.layers.filter(isRecord) : [];
     for (const child of children) walk(child);
@@ -269,14 +372,21 @@ export function extractDesignTokensResult(sketch: UnknownRecord): DesignTokensRe
     formatSection("Shadows", shadows),
     formatSection("Borders", borders),
     formatSection("Border Radius", radii),
+    formatSection("Design System Styles", sharedStyles),
   ].filter(Boolean);
 
+  const header = scale !== 1 || unit !== "px"
+    ? `=== Design Tokens (scale: @${scale}x, unit: ${unit}) ===`
+    : "=== Design Tokens ===";
   const tokens = sections.length === 0
     ? ""
-    : `=== Design Tokens ===\n\n${sections.join("\n\n")}`;
+    : `${header}\n\n${sections.join("\n\n")}`;
   return { tokens, warnings: [...warnings] };
 }
 
-export function extractDesignTokens(sketch: UnknownRecord): string {
-  return extractDesignTokensResult(sketch).tokens;
+export function extractDesignTokens(
+  sketch: UnknownRecord,
+  options: TokenFormatOptions = {},
+): string {
+  return extractDesignTokensResult(sketch, options).tokens;
 }

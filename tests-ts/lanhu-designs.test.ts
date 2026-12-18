@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { LanhuClient, parseLanhuUrl } from "../src/lanhu/client.js";
 import {
@@ -8,6 +8,7 @@ import {
   getSketchJson,
   listDesigns,
 } from "../src/lanhu/designs.js";
+import { clearTeamIdCache } from "../src/lanhu/tid-cache.js";
 
 function createJsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -42,6 +43,31 @@ describe("parseLanhuUrl", () => {
     expect(parsed.projectId).toBe("project-1");
     expect(parsed.docId).toBe("image-1");
   });
+
+  it("allows stage URLs with image_id without team id", () => {
+    const parsed = parseLanhuUrl(
+      "https://lanhuapp.com/web/#/item/project/stage?pid=project-1&image_id=image-1",
+    );
+
+    expect(parsed.kind).toBe("design");
+    expect(parsed.teamId).toBeUndefined();
+    expect(parsed.projectId).toBe("project-1");
+    expect(parsed.docId).toBe("image-1");
+    expect(parsed.imageId).toBe("image-1");
+  });
+
+  it("allows stage browse URLs without team id", () => {
+    const parsed = parseLanhuUrl("https://lanhuapp.com/web/#/item/project/stage?pid=project-1");
+    expect(parsed.kind).toBe("design");
+    expect(parsed.projectId).toBe("project-1");
+    expect(parsed.teamId).toBeUndefined();
+  });
+
+  it("still requires tid for non-design URLs", () => {
+    expect(() =>
+      parseLanhuUrl("https://lanhuapp.com/web/#/item/project/product?pid=project-1&docId=doc-1"),
+    ).toThrow(/tid/);
+  });
 });
 
 describe("getDesignSchemaJson", () => {
@@ -64,6 +90,10 @@ describe("getDesignSchemaJson", () => {
 });
 
 describe("listDesigns", () => {
+  beforeEach(() => {
+    clearTeamIdCache();
+  });
+
   it("uses HAR detail flow for detailDetach single-image links with team id", async () => {
     const seenRequests: string[] = [];
     const client = new LanhuClient({
@@ -157,6 +187,67 @@ describe("listDesigns", () => {
     expect(result.source).toBe("detailDetach");
     expect(result.params.teamId).toBeUndefined();
     expect(result.designs[0].url).toBe("https://img.lanhuapp.com/XDCoverPNGORG/demo.png");
+  });
+
+  it("lists full project catalog via /api/project/images for stage links without team id", async () => {
+    const client = new LanhuClient({
+      fetchImpl: async (input) => {
+        const url = input instanceof Request ? new URL(input.url) : new URL(String(input));
+        expect(url.pathname).toBe("/api/project/images");
+        expect(url.searchParams.get("project_id")).toBe("project-1");
+        expect(url.searchParams.has("team_id")).toBe(false);
+        return createJsonResponse({
+          code: "00000",
+          data: {
+            name: "售后项目",
+            images: [
+              { id: "image-1", name: "售后退货包裹汇总" },
+              { id: "image-9", name: "我的售后单-仓库仍未收件拆包" },
+            ],
+          },
+        });
+      },
+    });
+
+    const result = await listDesigns(
+      client,
+      "https://lanhuapp.com/web/#/item/project/stage?pid=project-1&image_id=image-9",
+    );
+
+    expect(result.source).toBe("projectImages");
+    expect(result.totalDesigns).toBe(2);
+    expect(result.designs[1].name).toBe("我的售后单-仓库仍未收件拆包");
+  });
+
+  it("falls back to single-document flow if /api/project/images rejects missing team id when image_id is present", async () => {
+    const client = new LanhuClient({
+      fetchImpl: async (input) => {
+        const url = input instanceof Request ? new URL(input.url) : new URL(String(input));
+        if (url.pathname === "/api/project/images") {
+          return createJsonResponse({ code: "10001", msg: "team_id required" });
+        }
+        expect(url.pathname).toBe("/api/project/image");
+        expect(url.searchParams.get("pid")).toBe("project-1");
+        expect(url.searchParams.get("image_id")).toBe("image-9");
+        return createJsonResponse({
+          code: "00000",
+          result: {
+            id: "image-9",
+            name: "我的售后单-仓库仍未收件拆包",
+            url: "https://img.lanhuapp.com/cover.png",
+          },
+        });
+      },
+    });
+
+    const result = await listDesigns(
+      client,
+      "https://lanhuapp.com/web/#/item/project/stage?pid=project-1&image_id=image-9",
+    );
+
+    expect(result.source).toBe("detailDetach");
+    expect(result.totalDesigns).toBe(1);
+    expect(result.designs[0].name).toBe("我的售后单-仓库仍未收件拆包");
   });
 
   it("maps /api/project/images into ordered design summaries", async () => {

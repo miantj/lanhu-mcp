@@ -15,6 +15,13 @@ export interface SketchStructure {
   width: number;
   height: number;
   layers: UnknownRecord[];
+  root: UnknownRecord;
+}
+
+export interface SketchSharedStyle {
+  fill?: string;
+  stroke?: string;
+  text?: string;
 }
 
 export function isRecord(value: unknown): value is UnknownRecord {
@@ -37,6 +44,49 @@ function asString(value: unknown): string | undefined {
 export function getSketchDevice(sketch: UnknownRecord): string {
   const meta = isRecord(sketch.meta) ? sketch.meta : {};
   return asString(sketch.device) ?? asString(meta.device) ?? "";
+}
+
+export function isMasterGoSketch(sketch: UnknownRecord): boolean {
+  const meta = isRecord(sketch.meta) ? sketch.meta : {};
+  const host = isRecord(meta.host) ? meta.host : {};
+  const plugin = isRecord(meta.plugin) ? meta.plugin : {};
+  const artboard = isRecord(sketch.artboard) ? sketch.artboard : {};
+  return asString(host.name)?.toLowerCase() === "master" ||
+    asString(plugin.name)?.toLowerCase() === "master" ||
+    asString(artboard.origin)?.toLowerCase() === "master";
+}
+
+export function getSketchLayerRotation(layer: UnknownRecord): number {
+  const rot = asNumber(layer.rotation);
+  return rot ?? 0;
+}
+
+export function getSketchSharedStyle(layer: UnknownRecord): SketchSharedStyle | undefined {
+  if (!isRecord(layer.sharedStyle)) return undefined;
+  const ss = layer.sharedStyle;
+  const fill = isRecord(ss.fill) ? asString(ss.fill.name) : undefined;
+  const stroke = isRecord(ss.stroke) ? asString(ss.stroke.name) : undefined;
+  const text = isRecord(ss.text) ? asString(ss.text.name) : undefined;
+  if (!fill && !stroke && !text) return undefined;
+  return {
+    ...(fill ? { fill } : {}),
+    ...(stroke ? { stroke } : {}),
+    ...(text ? { text } : {}),
+  };
+}
+
+export function formatSharedStyle(shared: SketchSharedStyle | undefined): string | undefined {
+  if (!shared) return undefined;
+  const parts = [shared.fill, shared.stroke, shared.text].filter(Boolean);
+  return parts.length > 0 ? parts.join(", ") : undefined;
+}
+
+export function isContainerLayerType(type: string): boolean {
+  return ["artboard", "groupLayer", "symbolInstence", "symbolInstance", "layerSection"].includes(type);
+}
+
+export function isIconCandidateLayerType(type: string): boolean {
+  return ["symbolInstence", "symbolInstance", "artboard", "groupLayer"].includes(type);
 }
 
 function firstNumber(...values: unknown[]): number | undefined {
@@ -67,8 +117,12 @@ function parseImageSize(layer: UnknownRecord): { width?: number; height?: number
 }
 
 export function getSketchLayerFrame(layer: UnknownRecord): SketchLayerFrame {
-  const frames = [layer.ddsOriginFrame, layer.layerOriginFrame, layer.frame, layer.bounds]
-    .filter(isRecord);
+  const rotated = getSketchLayerRotation(layer) !== 0;
+  const frames = (
+    rotated
+      ? [layer.ddsOriginFrame, layer.layerOriginFrame, layer.realFrame, layer.frame, layer.bounds]
+      : [layer.ddsOriginFrame, layer.layerOriginFrame, layer.frame, layer.realFrame, layer.bounds]
+  ).filter(isRecord);
   const imageSize = parseImageSize(layer);
   return {
     x: firstNumber(...frames.flatMap((frame) => [frame.x, frame.left]), layer.left) ?? 0,
@@ -147,7 +201,7 @@ function createStructure(
     height ??= inferred.height;
   }
   const name = asString(root.name) ?? asString(sketch.psdName) ?? asString(sketch.name) ?? "Untitled";
-  return { kind, name, width, height, layers };
+  return { kind, name, width, height, layers, root };
 }
 
 export function resolveSketchStructure(sketch: UnknownRecord): SketchStructure {

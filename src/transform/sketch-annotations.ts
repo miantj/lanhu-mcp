@@ -1,11 +1,19 @@
 import type { UnknownRecord } from "../shared/types.js";
-import { artboardOpacity, artboardStyle } from "./sketch-style.js";
 import {
+  artboardOpacity,
+  artboardStyle,
+  extractRootBackground,
+  type CssUnit,
+} from "./sketch-style.js";
+import {
+  formatSharedStyle,
   getSketchDevice,
   getSketchLayerFrame,
   getSketchLayerType,
+  getSketchSharedStyle,
   isSketchLayerVisible,
   resolveSketchStructure,
+  type SketchSharedStyle,
 } from "./sketch-structure.js";
 import {
   normalizeSketchTextLayer,
@@ -123,11 +131,13 @@ interface ShapeEntry {
   w: string;
   h: string;
   fill: string | null;
+  radius: string | null;
   opacity: number | null;
   stroke: string | null;
   shadows: string[];
   innerShadows: string[];
   effects: string[];
+  sharedStyle?: SketchSharedStyle;
 }
 
 interface ImageEntry {
@@ -147,11 +157,18 @@ interface GroupEntry {
   y: string;
   w: string;
   h: string;
+  fill?: string;
+  radius?: string;
+  border?: string;
+  shadow?: string;
+  opacity?: number;
+  sharedStyle?: SketchSharedStyle;
 }
 
 export function extractFullAnnotationsFromSketch(
   sketchData: UnknownRecord,
   designScale = 2.0,
+  unit: CssUnit = "px",
 ): string {
   const scale = designScale || 2.0;
   const structure = resolveSketchStructure(sketchData);
@@ -237,6 +254,7 @@ export function extractFullAnnotationsFromSketch(
         w: pxStr(w, scale),
         h: pxStr(h, scale),
         fill: fillColor,
+        radius: null,
         opacity: opacity < 100 ? opacity : null,
         stroke: null,
         shadows: [],
@@ -364,7 +382,7 @@ export function extractFullAnnotationsFromSketch(
       };
       textLayers.push(entry);
     } else if (ltype === "shapeLayer") {
-      const css = artboardStyle(layer, scale);
+      const css = artboardStyle(layer, scale, unit);
       shapeLayers.push({
         name,
         path: currentPath,
@@ -373,11 +391,13 @@ export function extractFullAnnotationsFromSketch(
         w: pxStr(w, scale),
         h: pxStr(h, scale),
         fill: css["background-image"] ?? css["background-color"] ?? null,
-        opacity: opacity < 100 ? opacity : null,
-        stroke: css.border ?? null,
+        radius: css["border-radius"] ?? null,
+        opacity: opacity < 100 ? Math.round(opacity * 10) / 10 : null,
+        stroke: css.border ?? css["border-top"] ?? css["border-left"] ?? null,
         shadows: css["box-shadow"] ? [css["box-shadow"]] : [],
         innerShadows: [],
         effects: [],
+        sharedStyle: getSketchSharedStyle(layer),
       });
     } else if (ltype === "bitmapLayer" || ltype === "layer") {
       if (w > 10 && h > 10) {
@@ -388,10 +408,12 @@ export function extractFullAnnotationsFromSketch(
           y: pxStr(top, scale),
           w: pxStr(w, scale),
           h: pxStr(h, scale),
-          opacity: opacity < 100 ? opacity : null,
+          opacity: opacity < 100 ? Math.round(opacity * 10) / 10 : null,
         });
       }
     } else if (["artboard", "groupLayer", "symbolInstence", "symbolInstance"].includes(ltype)) {
+      const css = artboardStyle(layer, scale, unit);
+      const borderDecl = css.border ?? css["border-top"] ?? css["border-left"];
       groupStructure.push({
         name,
         depth,
@@ -399,6 +421,12 @@ export function extractFullAnnotationsFromSketch(
         y: pxStr(top, scale),
         w: pxStr(w, scale),
         h: pxStr(h, scale),
+        fill: css["background-image"] ?? css["background-color"],
+        radius: css["border-radius"],
+        border: borderDecl,
+        shadow: css["box-shadow"],
+        opacity: opacity < 100 ? Math.round(opacity * 10) / 10 : undefined,
+        sharedStyle: getSketchSharedStyle(layer),
       });
     }
 
@@ -415,9 +443,10 @@ export function extractFullAnnotationsFromSketch(
   const boardH = structure.height;
   const boardFill = isRecord(board.fill) ? board.fill : {};
   const boardColor =
-    isRecord(boardFill.color) && Object.keys(boardFill.color).length > 0
+    extractRootBackground(structure) ??
+    (isRecord(boardFill.color) && Object.keys(boardFill.color).length > 0
       ? rgbStr(boardFill.color)
-      : "#FFFFFF";
+      : "#FFFFFF");
 
   const lines: string[] = [];
   const sep = "=".repeat(60);
@@ -426,11 +455,11 @@ export function extractFullAnnotationsFromSketch(
   lines.push("设计标注信息（从原始 Sketch/PSD 数据提取）");
   lines.push(sep);
   lines.push(`设计稿名称: ${psdName}`);
-  lines.push(`设备: ${device}  |  缩放: @${Math.trunc(scale)}x`);
-  lines.push(`画布尺寸: ${pxStr(boardW, scale)}x${pxStr(boardH, scale)} (逻辑像素)`);
+  lines.push(`设备: ${device}  |  缩放: @${scale}x  |  单位: ${unit}`);
+  lines.push(`画布尺寸: ${pxStr(boardW, scale)}x${pxStr(boardH, scale)} (${unit})`);
   lines.push(`画布背景色: ${boardColor}`);
   lines.push("");
-  lines.push(`以下所有尺寸/坐标均为逻辑像素（已除以 @${Math.trunc(scale)}x）`);
+  lines.push(`以下所有尺寸/坐标均为 ${unit}（已除以 @${scale}x）`);
   lines.push(dashSep);
 
   if (structure.kind === "artboard") {
@@ -450,7 +479,16 @@ export function extractFullAnnotationsFromSketch(
     lines.push("📂 图层组结构 (布局参考):");
     for (const g of groupStructure) {
       const indent = "  ".repeat(g.depth);
-      lines.push(`  ${indent}[组] "${g.name}" @(${g.x},${g.y}) ${g.w}x${g.h}`);
+      const styleParts: string[] = [];
+      if (g.fill) styleParts.push(`bg: ${g.fill}`);
+      if (g.radius) styleParts.push(`border-radius: ${g.radius}`);
+      if (g.border) styleParts.push(`border: ${g.border}`);
+      if (g.shadow) styleParts.push(`box-shadow: ${g.shadow}`);
+      if (g.opacity != null) styleParts.push(`opacity: ${g.opacity}%`);
+      const tokenText = formatSharedStyle(g.sharedStyle);
+      if (tokenText) styleParts.push(`token: ${tokenText}`);
+      const styleSuffix = styleParts.length > 0 ? ` [${styleParts.join("; ")}]` : "";
+      lines.push(`  ${indent}[组] "${g.name}" @(${g.x},${g.y}) ${g.w}x${g.h}${styleSuffix}`);
     }
   }
 
@@ -461,13 +499,13 @@ export function extractFullAnnotationsFromSketch(
       lines.push(`  "${t.text}"`);
       lines.push(`    位置: (${t.x},${t.y}) ${t.w}x${t.h}`);
       const parts: string[] = [];
-      if (t.fontSize) parts.push(`font-size: ${t.fontSize}px`);
+      if (t.fontSize) parts.push(`font-size: ${t.fontSize}${unit}`);
       if (t.font) parts.push(`font-family: ${t.font}`);
       if (t.weight != null) parts.push(`font-weight: ${t.weight === 700 ? "bold" : t.weight}`);
       if (t.italic) parts.push("font-style: italic");
       if (t.color) parts.push(`color: ${t.color}`);
       if (t.justify && t.justify !== "left") parts.push(`text-align: ${t.justify}`);
-      if (t.leading) parts.push(`line-height: ${t.leading}px`);
+      if (t.leading) parts.push(`line-height: ${t.leading}${unit}`);
       if (t.tracking) parts.push(`letter-spacing: ${t.tracking}`);
       if (parts.length > 0) lines.push(`    样式: ${parts.join("; ")}`);
       if (t.stroke) lines.push(`    描边: ${t.stroke}`);
@@ -483,6 +521,7 @@ export function extractFullAnnotationsFromSketch(
       lines.push(`    位置: (${s.x},${s.y}) ${s.w}x${s.h}`);
       const parts: string[] = [];
       if (s.fill) parts.push(`fill: ${s.fill}`);
+      if (s.radius) parts.push(`border-radius: ${s.radius}`);
       if (s.opacity != null) parts.push(`opacity: ${s.opacity}%`);
       if (s.stroke) parts.push(`border: ${s.stroke}`);
       if (parts.length > 0) lines.push(`    样式: ${parts.join("; ")}`);
@@ -507,10 +546,13 @@ export function extractFullAnnotationsFromSketch(
   for (const t of textLayers) {
     if (t.color) colorSet.add(t.color);
     if (t.font) fontSet.add(t.font);
-    if (t.fontSize) fontSet.add(`${t.fontSize}px`);
+    if (t.fontSize) fontSet.add(`${t.fontSize}${unit}`);
   }
   for (const s of shapeLayers) {
     if (s.fill) colorSet.add(s.fill);
+  }
+  for (const g of groupStructure) {
+    if (g.fill && !g.fill.startsWith("linear-gradient")) colorSet.add(g.fill);
   }
 
   if (colorSet.size > 0 || fontSet.size > 0) {

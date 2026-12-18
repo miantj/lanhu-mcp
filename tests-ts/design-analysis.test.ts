@@ -146,7 +146,7 @@ async function analyze(include: string[], extra: Record<string, unknown> = {}) {
   return getToolHandler()({
     url: "https://lanhuapp.com/web/#/item/project/stage?pid=project-1&tid=team-1",
     mode: "analyze",
-    design_names: "all",
+    design_names: "Home",
     include,
     ...extra,
   });
@@ -483,7 +483,7 @@ describe("lanhu_design analyze output status", () => {
       makeSketchResult(sketchFixture, String(imageId))
     );
 
-    const result = await analyze(["layers"]);
+    const result = await analyze(["layers"], { design_names: ["Home", "Detail"] });
     const structured = getStructured(result);
 
     expect(structured.status).toBe("success");
@@ -501,7 +501,7 @@ describe("lanhu_design analyze output status", () => {
       return makeSketchResult(sketchFixture, String(imageId));
     });
 
-    const result = await analyze(["layers"]);
+    const result = await analyze(["layers"], { design_names: ["Home", "Detail"] });
     const structured = getStructured(result);
 
     expect(structured.status).toBe("partial_success");
@@ -516,7 +516,7 @@ describe("lanhu_design analyze output status", () => {
     mockTwoDesigns();
     mocks.getSketchJson.mockRejectedValue(new Error("all sketches unavailable"));
 
-    const result = await analyze(["layers"]);
+    const result = await analyze(["layers"], { design_names: ["Home", "Detail"] });
     const structured = getStructured(result);
 
     expect(structured.status).toBe("error");
@@ -525,5 +525,40 @@ describe("lanhu_design analyze output status", () => {
       "error",
       "error",
     ]);
+  });
+
+  it("analyzes design_names=all when selection fits batch limit", async () => {
+    mockTwoDesigns();
+    const result = await analyze(["layers"], { design_names: "all" });
+    const structured = getStructured(result);
+
+    expect(structured.status).toBe("success");
+    expect(structured.designs).toHaveLength(2);
+    expect(mocks.getSketchJson).toHaveBeenCalled();
+  });
+
+  it("analyzes URL image_id focus without design_names", async () => {
+    mocks.listDesigns.mockResolvedValue({
+      totalDesigns: 1,
+      projectName: "Example project",
+      designs: [{ ...projectDesign, source: "projectImages" }],
+      params: {
+        projectId: "project-1",
+        teamId: "team-1",
+        docId: "design-1",
+        imageId: "design-1",
+      },
+    });
+
+    const result = await getToolHandler()({
+      url: "https://lanhuapp.com/web/#/item/project/stage?pid=project-1&tid=team-1&image_id=design-1",
+      mode: "analyze",
+      include: ["layers"],
+    });
+    const structured = getStructured(result);
+
+    expect(structured.status).toBe("success");
+    expect(structured.designs).toHaveLength(1);
+    expect(structured.designs[0].name).toBe("Home");
   });
 });

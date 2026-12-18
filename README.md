@@ -104,16 +104,20 @@ claude mcp add lanhu -- npx -y @miantj/mcp-lanhu
 
 | Mode | 说明 |
 |------|------|
-| `list` | 列出项目所有设计图 |
-| `analyze` | 设计图 → HTML+CSS + Design Tokens（默认） |
+| `list` | 轻量目录（index / id / name / 尺寸），不确定目标稿时先用这个 |
+| `analyze` | **只对选中稿**拉详情（默认）；`all` + `image_id` 只拉 Focus；无 Focus 时最多 5 张，更大项目退回 catalog |
 | `tokens` | 仅提取 Design Tokens（字体、颜色、阴影等） |
 | `slices` | 提取切图资源 |
 
-`analyze` 模式支持 `include` 参数按需选择输出：`html`、`image`、`tokens`、`layout`、`layers`、`slices`。默认 `["html", "tokens", "layers", "image"]`。请求 `layers` 时可用 `layer_depth` 控制嵌套深度：默认 `4`，`0` 仅返回顶层，`"all"` 返回完整图层树。每个设计会按请求项返回 `success`、`partial_success` 或 `error`，结构化图层标注位于 `layer_annotations`。
+**推荐工作流（不确定是哪张稿）：** `mode=list` 拿全量目录名 → 按名称/id 筛选 → `analyze` 只传命中的 name/id（单次最多 5 张）。`stage` 链接即使不带 `tid` 也可直接拉取项目目录；URL 已带 `image_id` 时可省略 `design_names`，直接分析该稿。
 
-只需 Sketch 标注时，用 `include: ["layers", "tokens", "slices"]`，需要预览再加 `image`；不请求 `html` 和 `layout` 即跳过 DDS。`layer_depth` 只限制图层树，不截断 CSS 标注。嵌套画板中的 CSS 坐标相对根画布，整组切图只输出一次，内部细节可查完整图层树。图层树和 Tokens 使用原稿单位，CSS 和 Sketch 标注使用按设备倍率换算后的逻辑像素。
+`analyze` 支持 `include`：`html`、`image`、`tokens`、`layout`、`layers`、`slices`。默认 `["tokens", "layers", "image"]`（需要 HTML 时再显式加 `html`）。`layer_depth` 默认 `4`，`0` 仅顶层，`"all"` 完整图层树。每稿返回 `success` / `partial_success` / `error`，结构化标注在 `layer_annotations`，盒模型与 Flex 布局树在 `structured_layout`。
 
-DDS 不可用时，`html_source: "sketch"` 表示回退 HTML。嵌套容器保留裁剪和透明度，HTML 定位相对父容器，`layer_annotations` 仍相对根画布。预览图只用于单独比对，不叠加为背景；重名切图映射会自动避让。
+支持可选参数 `scale` 与 `unit`（`"px"` 默认 / `"rpx"`）：省略时按 `meta.device` 自动换算逻辑像素（如 `@2x` 除以 2）；需要 750 原稿尺寸可传 `scale: 1`，小程序/750 基准可传 `unit: "rpx"`（自动按画布宽映射到 `750rpx`）。所有输出（`structured_layout`、`layer_tree`、`layer_annotations`、`tokens`）统一使用同一倍率与单位。
+
+只需 Sketch/MasterGo 标注时，用 `include: ["layers", "tokens", "slices"]`，需要预览再加 `image`；不请求 `html` 和 `layout` 即跳过 DDS。`layer_depth` 只限制图层树，不截断 CSS 标注和 `structured_layout`。完整支持 MasterGo 导出格式：`paths[0].radius` 圆角、画板根背景、正序遍历、`realFrame` 旋转分隔线、多段富文本（`text_runs` / 下划线）、`sharedStyle` 设计系统规范 Token、`fill.opacity` 与 `blur`、同组件 SVG 切图复用、未切图矢量图标折叠（`icon_unexported`），以及单边细分割线预览核对提示（`check-side-in-preview`）。
+
+DDS 不可用时，`html_source: "sketch"` 表示回退 HTML，`layout_source: "sketch"` 返回基于几何反推的 Flex/盒模型布局树。嵌套容器保留裁剪和透明度，HTML 定位相对父容器，`layer_annotations` 仍相对根画布。预览图只用于单独比对，不叠加为背景；重名切图映射会自动避让。
 
 **Design Tokens 输出示例：**
 

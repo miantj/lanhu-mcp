@@ -7,7 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-后续优先做：按设计稿版本缓存、按组件提取标注、实现页与设计稿截图对比。单张复杂稿的结构化标注已到约 273KB（不含预览图和 HTML），整稿返回会挤占 AI 上下文。
+### 无 DDS / MasterGo 还原度与布局反推
+
+- **MasterGo 样式补全**：支持 `paths[0].radius`（含四角独立圆角）、根画布 `artboard.style.fills` 背景色、`border.width` 描边粗细、`realFrame` 旋转包围盒（竖/横分隔线输出 `border-left`/`border-top`）、`fill.opacity` 透明度叠乘、`style.blurs`（`filter: blur` / `backdrop-filter`），以及 RGBA 浮点噪声清洗与不透明 Hex 色值对照。
+- **正序遍历与多段富文本**：MasterGo 稿按从上到下正序遍历；解析 `text.styles` 多段富文本及 `underline`/`linethrough`，在 `layer_annotations.text_runs`、回退 HTML `<span>`、`structured_layout` 与 `Design Tokens` 中保留局部高亮样式。
+- **Flex / 盒模型布局反推（`structured_layout`）**：从嵌套容器几何自动反推 `flex-row` / `flex-col` / `flex-center`、`justify:space-between` / `flex-end` / `center`、`items:center`、`pad`、`gap`（自动展平无 `frame` 包装组，避免子节点丢失）。
+- **设计系统规范与切图优化**：提取 `sharedStyle` 设计系统 Token；同组件/同尺寸 `symbolInstence` 自动复用已导出切图并保留 `svg_url`；未切图小矢量图标（`symbolInstence`/`artboard`/`groupLayer`）折叠为 `icon_unexported` 避免误渲染实心黑块；Tokens 跳过已导出切图与折叠图标内部碎路径；MasterGo 无圆角 `inside` 细分割线输出 `check-side-in-preview` 提示。
+- **统一倍率与单位（`scale` / `unit`）**：`lanhu_design` 新增可选参数 `scale`（如 `1` 输出 750 原稿像素）与 `unit`（`"px"` / `"rpx"`，`rpx` 自动映射 `750rpx` 基准），统一作用于 `structured_layout`、`layer_tree`、`layer_annotations` 与 `tokens`。
+- **文本上下文去重**：`layers` 与 Sketch `layout` 同开时不再重复打印布局树，已有 `structured_layout` 时文本区省略冗余长版 `Sketch Annotations`（`structuredContent` 保持向后兼容）。
+
+### 选稿与上下文（目录 → 按名筛选 → 按需详情）
+
+- `design_names='all'`：URL 带 `image_id` 时只分析 Focus（兼容旧 detailDetach/stage 用法）；无 Focus 且稿数 ≤5 才整批拉；更大项目返回轻量 catalog，避免灌爆上下文。
+- 不确定目标时：先 `mode=list` 拿目录，再按 name/id/index（支持唯一子串）analyze；多命中返回 `candidates`，不盲拉。
+- `stage` 链接不带 `tid` 也可直接调 `/api/project/images` 拉取全项目目录（受限项目含 `image_id` 时自动降级单稿）；URL 含 `image_id` 时可省略 `design_names`（Focus）。
+- 进程内 `pid → tid` 缓存；analyze 默认 `include` 改为 `tokens/layers/image`（html 按需）。
+- 单次 analyze/tokens/slices 最多 5 张。
+
+后续优先做：按设计稿版本缓存、按组件提取标注、实现页与设计稿截图对比、输出软预算续拉。单张复杂稿仍可能较大，默认已去掉 html。
 
 ## [2.1.0] - 2026-12-18
 

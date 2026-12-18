@@ -141,9 +141,12 @@ export function parseLanhuUrl(input: string): LanhuUrlParams {
     throw new Error("URL parsing failed: missing required param pid (project_id)");
   }
   const kind = detectUrlKind(route);
-  const isSingleDesignUrl = kind === "design" && route?.includes("/detailDetach") && docId;
-  if (!teamId && !isSingleDesignUrl) {
-    throw new Error("URL parsing failed: missing required param tid (team_id)");
+  // Design routes (stage & detailDetach) can query Lanhu with pid alone; non-design routes still require tid.
+  const allowsMissingTeamId = kind === "design";
+  if (!teamId && !allowsMissingTeamId) {
+    throw new Error(
+      "URL parsing failed: missing required param tid (team_id).",
+    );
   }
 
   return {

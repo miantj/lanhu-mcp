@@ -175,11 +175,15 @@ Unified design tool with `mode` parameter:
 | `tokens` | Extract design tokens only (fonts, colors, shadows) |
 | `slices` | Extract icon & image assets for download |
 
-The `analyze` mode supports an `include` parameter to control output: `html`, `image`, `tokens`, `layout`, `layers`, `slices`. Default: `["html", "tokens", "layers", "image"]`. For `layers`, set `layer_depth` to `4` (default), `0` for top-level layers only, or `"all"` for the complete tree. Each design reports `success`, `partial_success`, or `error`, and structured layer annotations are returned in `layer_annotations`.
+When unsure which artboard to open: call `mode=list` for the catalog, match by name/id, then `analyze` only those designs (max 5). `stage` URLs can fetch the full project catalog even without `tid`; `design_names='all'` with `image_id` focuses that design, and without `image_id` it only runs when the catalog fits the batch limit.
 
-To skip DDS, request `include: ["layers", "tokens", "slices"]` and add `image` only when needed. `layer_depth` limits the tree, not CSS annotations. Tree and token dimensions use original units; CSS and Sketch annotations use logical pixels at the device scale.
+The `analyze` mode supports an `include` parameter to control output: `html`, `image`, `tokens`, `layout`, `layers`, `slices`. Default: `["tokens", "layers", "image"]`. For `layers`, set `layer_depth` to `4` (default), `0` for top-level layers only, or `"all"` for the complete tree. Each design reports `success`, `partial_success`, or `error`, returning structured CSS in `layer_annotations` and an inferred Flexbox/box-model hierarchy in `structured_layout`.
 
-When `html_source` is `sketch`, nested HTML uses parent-relative coordinates for clipping and opacity. `layer_annotations` keeps canvas-relative positions. Exported groups render once, conflicting slice names get unique paths, and the preview is a separate asset rather than a page background.
+Optional `scale` and `unit` (`"px"` default, or `"rpx"`) parameters unify all outputs (`structured_layout`, `layer_tree`, `layer_annotations`, `tokens`) under one scale/unit — omit to auto-scale by `meta.device`, pass `scale: 1` for raw design pixels (e.g. 750px), or pass `unit: "rpx"` to map canvas width to a `750rpx` baseline.
+
+To skip DDS, request `include: ["layers", "tokens", "slices"]` and add `image` only when needed. `layer_depth` limits the raw layer tree, not `layer_annotations` or `structured_layout`. MasterGo non-DDS exports are fully supported, including `paths[0].radius`, root artboard background, forward visual order, `realFrame` rotated dividers, multi-run rich text (`text_runs` / underline), `sharedStyle` design-system tokens, `fill.opacity` & Gaussian/backdrop blurs, same-component SVG slice reuse, unexported vector icon folding (`icon_unexported`), and preview-check hints for MasterGo `inside` hairline dividers.
+
+When `html_source` is `sketch`, nested HTML uses parent-relative coordinates for clipping and opacity, and `layout_source: "sketch"` returns the inferred Flex/box-model layout tree. `layer_annotations` keeps canvas-relative positions. Exported groups render once, conflicting slice names get unique paths, and the preview is a separate asset rather than a page background.
 
 ### `lanhu_page` — PRD / Prototype Analysis
 

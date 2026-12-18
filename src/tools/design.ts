@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as z from "zod/v4";
 
 import { config } from "../config.js";
-import { LanhuClient, createLanhuFetch, parseLanhuUrl } from "../lanhu/client.js";
+import { LanhuClient, createLanhuFetch } from "../lanhu/client.js";
 import {
   createSlicesResultFromSketch,
   getDesignSchemaJson,
@@ -27,16 +27,28 @@ import {
   extractLayerTreeResult,
   type LayerDepth,
 } from "../transform/design-tokens.js";
-import { extractLayoutSummary, extractSketchLayoutSummary } from "../transform/layout-summary.js";
+import {
+  extractLayoutSummary,
+  extractStructuredLayoutTree,
+} from "../transform/layout-summary.js";
 import { convertSchemaToHtml, localizeImageUrls } from "../transform/schema-to-html.js";
 import { extractFullAnnotationsFromSketch } from "../transform/sketch-annotations.js";
-import { getSketchDevice } from "../transform/sketch-structure.js";
+import { formatSharedStyle, getSketchDevice, resolveSketchStructure } from "../transform/sketch-structure.js";
+import type { CssUnit } from "../transform/sketch-style.js";
 import {
   convertSketchToHtml,
   extractSketchLayerAnalysis,
   inferDesignScale,
 } from "../transform/sketch-to-html.js";
 import type { LayerAnnotation } from "../transform/sketch-to-html.js";
+import {
+  DESIGN_BATCH_MAX,
+  resolveDesignSelection,
+  toCompactCatalog,
+  type CompactDesign,
+} from "./design-selection.js";
+
+export { pickTargetDesigns, resolveDesignSelection, DESIGN_BATCH_MAX } from "./design-selection.js";
 
 function inferMimeType(url: string): string {
   const lower = url.toLowerCase();
@@ -47,43 +59,33 @@ function inferMimeType(url: string): string {
   return "image/png";
 }
 
-function normalizeDesignNames(designNames: string | string[]): string[] {
-  return Array.isArray(designNames) ? designNames.map(String) : [String(designNames)];
-}
-
-export function pickTargetDesigns(
-  designs: LanhuDesignSummary[],
-  parsedUrl: ReturnType<typeof parseLanhuUrl>,
-  designNames: string | string[],
-) {
-  if (typeof designNames === "string" && designNames.toLowerCase() === "all") {
-    return designs;
+function formatCatalogText(
+  projectName: string | undefined,
+  designs: CompactDesign[],
+  options: { reason?: string; hint?: string; focusedId?: string } = {},
+): string {
+  const lines: string[] = [
+    "Design Catalog",
+    `Project: ${projectName ?? "Unknown"}`,
+    `Total: ${designs.length}`,
+  ];
+  if (options.focusedId) {
+    lines.push(`URL image_id: ${options.focusedId}`);
   }
-
-  const requested = normalizeDesignNames(designNames);
-  const selected: LanhuDesignSummary[] = [];
-  const seen = new Set<string>();
-
-  for (const name of requested) {
-    const trimmed = name.trim();
-    const lower = trimmed.toLowerCase();
-    const target = /^\d+$/.test(trimmed)
-      ? designs.find((d) => d.index === Number(trimmed))
-      : designs.find((d) => d.id.toLowerCase() === lower) ??
-        designs.find((d) => d.name === trimmed);
-    if (target && !seen.has(target.id)) {
-      seen.add(target.id);
-      selected.push(target);
-    }
+  if (options.reason) {
+    lines.push(`Reason: ${options.reason}`);
   }
-
-  if (selected.length === 0 && parsedUrl.docId) {
-    const docIdLower = parsedUrl.docId.toLowerCase();
-    const byImageId = designs.find((d) => d.id.toLowerCase() === docIdLower);
-    if (byImageId) selected.push(byImageId);
+  if (options.hint) {
+    lines.push(`Hint: ${options.hint}`);
   }
-
-  return selected;
+  lines.push("");
+  for (const design of designs) {
+    const focus = design.focused ? " [focused]" : "";
+    const size =
+      design.width && design.height ? ` ${design.width}x${design.height}` : "";
+    lines.push(`${design.index}. ${design.name}${focus}  id=${design.id}${size}`);
+  }
+  return lines.join("\n").trim();
 }
 
 type IncludeOption = "html" | "image" | "tokens" | "layout" | "layers" | "slices";
@@ -102,6 +104,10 @@ interface DesignAnalysisResult {
   imageBytes?: number;
   layoutSummary?: string;
   layoutSource?: "schema" | "sketch";
+  structuredLayout?: string;
+  canvasBackground?: string;
+  outputScale?: number;
+  outputUnit?: CssUnit;
   layerTree?: string;
   layerTreeTruncated?: boolean;
   layerDepth?: LayerDepth;
@@ -111,7 +117,8 @@ interface DesignAnalysisResult {
   slices?: LanhuSlicesResult;
 }
 
-const DEFAULT_INCLUDE = ["html", "tokens", "layers", "image"] as const;
+/** Thin default: skip html unless explicitly requested (keeps AI context smaller). */
+const DEFAULT_INCLUDE = ["tokens", "layers", "image"] as const;
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message.trim()) {
@@ -137,6 +144,28 @@ function getAnalysisStatus(
   return succeeded > 0 ? "partial_success" : "error";
 }
 
+function resolveOutputScale(
+  sketch: UnknownRecord,
+  requestedScale: number | undefined,
+  unit: CssUnit,
+): number {
+  if (typeof requestedScale === "number" && Number.isFinite(requestedScale) && requestedScale > 0) {
+    return requestedScale;
+  }
+  if (unit === "rpx") {
+    try {
+      const structure = resolveSketchStructure(sketch);
+      if (structure.width > 0) {
+        return Math.round((structure.width / 750) * 1000) / 1000;
+      }
+    } catch {
+      // fall through
+    }
+    return 1;
+  }
+  return inferDesignScale(getSketchDevice(sketch));
+}
+
 export function registerDesignTool(server: McpServer): void {
   server.registerTool(
     "lanhu_design",
@@ -144,80 +173,138 @@ export function registerDesignTool(server: McpServer): void {
       description:
         "Unified Lanhu design tool. Supports listing, analyzing, extracting tokens, and getting slices.\n\n" +
         "Modes:\n" +
-        "  - list: List all designs in the project\n" +
-        "  - analyze: Full design analysis with HTML+CSS, tokens, layers, and image (default)\n" +
+        "  - list: Lightweight catalog only (index/id/name/size). Use this when unsure which design to open.\n" +
+        "  - analyze: Detail for selected design(s) only (default).\n" +
         "  - slices: Extract slice/asset info for download\n" +
         "  - tokens: Extract design tokens only (fonts, colors, shadows, etc.)\n\n" +
-        "For detailDetach URLs (contains image_id), pass design_names='all'.",
+        "Workflow when unsure: mode=list → match by name/id → analyze those only.\n" +
+        "If URL contains image_id, analyze may omit design_names (or pass 'all' → still focuses that design).\n" +
+        `Batch limit: ${DESIGN_BATCH_MAX} designs per analyze/tokens/slices call ` +
+        "(design_names='all' without image_id only works within this limit).",
       inputSchema: {
         url: z.string().min(1).describe(
-          "Lanhu project URL. Supports stage and detailDetach formats.",
+          "Lanhu project URL. Supports stage and detailDetach formats (pid required; tid preferred; image_id optional focus).",
         ),
         mode: z.enum(["list", "analyze", "slices", "tokens"]).default("analyze").describe(
           "Operation mode. Default: analyze.",
         ),
         design_names: z.union([z.string(), z.array(z.string())]).optional().describe(
-          "Design name(s), index, or 'all'. Required for analyze/slices/tokens. " +
-          "Number = index from list, exact string = match by name or id.",
+          "Design name(s), id, or index. Optional when URL has image_id. " +
+          "Supports exact name, id, index, or unique substring. " +
+          "With image_id, 'all' still focuses that design; without it, 'all' only if ≤ batch max.",
         ),
         include: z.array(z.enum(["html", "image", "tokens", "layout", "layers", "slices"])).optional().describe(
-          "Content to include in analyze mode. Default: ['html', 'tokens', 'layers', 'image']. " +
-          "Options: html, image (base64), tokens, layout, layers, slices.",
+          "Content to include in analyze mode. Default: ['tokens', 'layers', 'image']. " +
+          "Add 'html' or 'layout' only when needed.",
         ),
         layer_depth: z.union([z.number().int().min(0), z.literal("all")]).optional().describe(
           "Maximum nested layer depth for analyze mode. 0 returns top-level layers only; " +
           "use 'all' for the complete tree. Default: 4.",
         ),
+        scale: z.number().positive().optional().describe(
+          "Override coordinate/font divisor (e.g. 1 for raw 750px design coordinates, 2 for 375px logical pixels). " +
+          "Omit to auto-detect from device (or map canvas width to 750 when unit='rpx').",
+        ),
+        unit: z.enum(["px", "rpx"]).optional().describe(
+          "Output CSS length unit ('px' default, or 'rpx' for 750rpx mini-program / mobile baseline).",
+        ),
       },
     },
-    async ({ url, mode, design_names, include, layer_depth }) => {
+    async ({ url, mode, design_names, include, layer_depth, scale, unit }) => {
       try {
         const client = new LanhuClient({
           cookie: config.lanhuCookie,
           ddsCookie: config.ddsCookie,
         });
-        const parsed = parseLanhuUrl(url);
         const designsResult = await listDesigns(client, url);
+        const focusedId = designsResult.params.docId ?? designsResult.params.imageId;
+        const catalog = toCompactCatalog(designsResult.designs, focusedId);
 
         // === LIST MODE ===
         if (mode === "list") {
           return createToolResult(
-            `Loaded ${designsResult.totalDesigns} design(s)${designsResult.projectName ? ` from ${designsResult.projectName}` : ""}.`,
-            designsResult as unknown as JsonObject,
+            formatCatalogText(designsResult.projectName, catalog, {
+              hint: "Pick name/id/index, then call analyze with design_names set to those only.",
+              focusedId,
+            }),
+            {
+              status: "success",
+              project_name: designsResult.projectName ?? null,
+              total_designs: designsResult.totalDesigns,
+              focused_id: focusedId ?? null,
+              designs: catalog,
+              source: designsResult.source,
+            } as unknown as JsonObject,
           );
         }
 
-        // All other modes require design_names
-        if (!design_names) {
+        const selection = resolveDesignSelection(
+          designsResult.designs,
+          designsResult.params,
+          design_names,
+        );
+
+        if (selection.status === "catalog") {
           return createToolResult(
-            "design_names is required for analyze/slices/tokens mode.",
-            { status: "error", hint: "Pass design_names='all' or a specific name/index." },
-            true,
+            formatCatalogText(designsResult.projectName, selection.designs, {
+              reason: selection.reason,
+              hint: selection.hint,
+              focusedId: selection.focusedId,
+            }),
+            {
+              status: "catalog",
+              reason: selection.reason,
+              hint: selection.hint,
+              project_name: designsResult.projectName ?? null,
+              total_designs: selection.designs.length,
+              focused_id: selection.focusedId ?? null,
+              designs: selection.designs,
+            } as unknown as JsonObject,
           );
         }
 
-        const targetDesigns = pickTargetDesigns(designsResult.designs, parsed, design_names);
-        if (targetDesigns.length === 0) {
+        if (selection.status === "candidates") {
           return createToolResult(
-            "No matching design found.",
+            [
+              `Multiple designs match "${selection.query}".`,
+              `Hint: ${selection.hint}`,
+              "",
+              "Candidates:",
+              ...selection.candidates.map(
+                (design) =>
+                  `${design.index}. ${design.name}  id=${design.id}`,
+              ),
+            ].join("\n"),
+            {
+              status: "candidates",
+              query: selection.query,
+              hint: selection.hint,
+              candidates: selection.candidates,
+              designs: selection.designs,
+            } as unknown as JsonObject,
+          );
+        }
+
+        if (selection.status === "error") {
+          return createToolResult(
+            `${selection.message}\nHint: ${selection.hint}`,
             {
               status: "error",
-              available_designs: designsResult.designs.map((d) => d.name),
+              message: selection.message,
+              hint: selection.hint,
+              designs: selection.designs,
             } as unknown as JsonObject,
             true,
           );
         }
+
+        const targetDesigns = selection.designs;
         const teamId = designsResult.params.teamId;
+        const outputUnit: CssUnit = unit ?? "px";
+        const requestedScale = scale;
 
         // === SLICES MODE ===
         if (mode === "slices") {
-          if (!teamId && targetDesigns[0].source !== "detailDetach") {
-            return createToolResult(
-              "team_id is required for slices mode.",
-              { status: "error", hint: "Use a Lanhu URL that includes tid/team_id." },
-              true,
-            );
-          }
           const target = targetDesigns[0];
           const slicesResult = await getSlices(
             client,
@@ -234,22 +321,16 @@ export function registerDesignTool(server: McpServer): void {
 
         // === TOKENS MODE ===
         if (mode === "tokens") {
-          if (!teamId && targetDesigns.some((design) => design.source !== "detailDetach")) {
-            return createToolResult(
-              "team_id is required for tokens mode.",
-              { status: "error", hint: "Use a Lanhu URL that includes tid/team_id." },
-              true,
-            );
-          }
           const tokenResults = await mapConcurrent(
             targetDesigns,
             async (design) => {
               const sketchResult = await withRetry(
                 () => getSketchJson(client, design.id, teamId, designsResult.params.projectId),
               );
+              const resolvedScale = resolveOutputScale(sketchResult.sketch, requestedScale, outputUnit);
               return {
                 name: design.name,
-                tokens: extractDesignTokens(sketchResult.sketch),
+                tokens: extractDesignTokens(sketchResult.sketch, { scale: resolvedScale, unit: outputUnit }),
               };
             },
             5,
@@ -344,10 +425,6 @@ export function registerDesignTool(server: McpServer): void {
           let loadedSketchResult: LanhuSketchJsonResult | undefined;
           let sketchError: string | undefined;
           const loadSketch = async (): Promise<void> => {
-            if (!teamId && design.source !== "detailDetach") {
-              sketchError = "team_id is required for Sketch extraction.";
-              return;
-            }
             try {
               loadedSketchResult = await withRetry(
                 () => getSketchJson(client, design.id, teamId, designsResult.params.projectId),
@@ -418,26 +495,39 @@ export function registerDesignTool(server: McpServer): void {
           }
 
           if (sketch) {
-            const designScale = inferDesignScale(getSketchDevice(sketch));
+            const designScale = resolveOutputScale(sketch, requestedScale, outputUnit);
+            analysisResult.outputScale = designScale;
+            analysisResult.outputUnit = outputUnit;
             const designImgUrl = design.url?.split("?")[0] ?? "";
             let sketchConversion: ReturnType<typeof convertSketchToHtml> | undefined;
             let sketchLayerAnalysis: ReturnType<typeof extractSketchLayerAnalysis> | undefined;
+            let cachedStructuredLayout: string | undefined;
             const getSketchConversion = (): ReturnType<typeof convertSketchToHtml> => {
-              sketchConversion ??= convertSketchToHtml(sketch, designScale, designImgUrl);
+              sketchConversion ??= convertSketchToHtml(sketch, designScale, designImgUrl, outputUnit);
+              if (sketchConversion.canvasBackground) {
+                analysisResult.canvasBackground ??= sketchConversion.canvasBackground;
+              }
               return sketchConversion;
             };
             const getLayerAnalysis = (): ReturnType<typeof extractSketchLayerAnalysis> => {
               if (sketchConversion) return sketchConversion;
-              sketchLayerAnalysis ??= extractSketchLayerAnalysis(sketch, designScale);
+              sketchLayerAnalysis ??= extractSketchLayerAnalysis(sketch, designScale, outputUnit);
+              if (sketchLayerAnalysis.canvasBackground) {
+                analysisResult.canvasBackground ??= sketchLayerAnalysis.canvasBackground;
+              }
               return sketchLayerAnalysis;
             };
             const getLayerAnnotations = (): LayerAnnotation[] => {
               return getLayerAnalysis().layerAnnotations;
             };
+            const getStructuredLayout = (): string => {
+              cachedStructuredLayout ??= extractStructuredLayoutTree(sketch, designScale, outputUnit);
+              return cachedStructuredLayout;
+            };
 
             if (includeSet.has("tokens")) {
               try {
-                const tokenResult = extractDesignTokensResult(sketch);
+                const tokenResult = extractDesignTokensResult(sketch, { scale: designScale, unit: outputUnit });
                 analysisResult.designTokens = tokenResult.tokens;
                 markSuccess("tokens");
                 addTextWarnings("tokens", tokenResult.warnings);
@@ -454,7 +544,7 @@ export function registerDesignTool(server: McpServer): void {
                 analysisResult.htmlSource = "sketch";
                 analysisResult.imageUrlMapping = conversion.imageUrlMapping;
                 analysisResult.layerCssAnnotations = conversion.layerAnnotations;
-                analysisResult.sketchAnnotations ??= extractFullAnnotationsFromSketch(sketch, designScale);
+                analysisResult.sketchAnnotations ??= extractFullAnnotationsFromSketch(sketch, designScale, outputUnit);
                 markSuccess("html");
                 if (fallbackReason) {
                   addWarning("html", `DDS Schema failed: ${fallbackReason}; used Sketch fallback.`);
@@ -470,12 +560,16 @@ export function registerDesignTool(server: McpServer): void {
 
             if (includeSet.has("layers")) {
               try {
-                const layerTree = extractLayerTreeResult(sketch, requestedLayerDepth);
+                const layerTree = extractLayerTreeResult(sketch, requestedLayerDepth, {
+                  scale: designScale,
+                  unit: outputUnit,
+                });
                 analysisResult.layerTree = layerTree.tree;
                 analysisResult.layerTreeTruncated = layerTree.truncated;
                 analysisResult.layerDepth = layerTree.depth;
                 analysisResult.layerCssAnnotations = getLayerAnnotations();
-                analysisResult.sketchAnnotations ??= extractFullAnnotationsFromSketch(sketch, designScale);
+                analysisResult.structuredLayout = getStructuredLayout();
+                analysisResult.sketchAnnotations ??= extractFullAnnotationsFromSketch(sketch, designScale, outputUnit);
                 markSuccess("layers");
                 addTextWarnings("layers", getLayerAnalysis().warnings);
               } catch (error) {
@@ -487,7 +581,7 @@ export function registerDesignTool(server: McpServer): void {
               const fallbackReason = analysisResult.errors.layout;
               try {
                 const layerAnalysis = getLayerAnalysis();
-                analysisResult.layoutSummary = extractSketchLayoutSummary(layerAnalysis.layerAnnotations);
+                analysisResult.layoutSummary = getStructuredLayout();
                 analysisResult.layoutSource = "sketch";
                 markSuccess("layout");
                 if (fallbackReason) {
@@ -628,6 +722,11 @@ export function registerDesignTool(server: McpServer): void {
 
           if (includeSet.has("layers")) {
             if (result.succeededOutputs.has("layers")) {
+              const alreadyPrintedLayout = includeSet.has("layout") && result.layoutSource === "sketch";
+              if (result.structuredLayout && !alreadyPrintedLayout) {
+                summarySections.push("\n--- Structured Layout (Flex/Box-Model) ---");
+                summarySections.push(result.structuredLayout);
+              }
               summarySections.push("\n--- Layer Structure ---");
               summarySections.push(result.layerTree || "(no layers found)");
               if (result.layerCssAnnotations && result.layerCssAnnotations.length > 0) {
@@ -638,11 +737,24 @@ export function registerDesignTool(server: McpServer): void {
                     .join("; ");
                   let line = `  [${annotation.type}] ${annotation.name}: ${css}`;
                   if (annotation.text) line += ` | text="${annotation.text.slice(0, 50)}"`;
-                  if (annotation.slice_url) line += ` | slice=${annotation.slice_url}`;
+                  if (annotation.text_runs) {
+                    const styled = annotation.text_runs
+                      .filter((r) => Object.keys(r.css).length > 0)
+                      .map((r) => `"${r.text.slice(0, 24)}"(${Object.entries(r.css).map(([k, v]) => `${k}:${v}`).join(",")})`);
+                    if (styled.length > 0) line += ` | runs=[${styled.join("; ")}]`;
+                  }
+                  if (annotation.svg_url) line += ` | svg=${annotation.svg_url}`;
+                  if (annotation.slice_url && annotation.slice_url !== annotation.svg_url) {
+                    line += ` | slice=${annotation.slice_url}`;
+                  }
+                  if (annotation.icon_unexported) line += " | icon=unexported";
+                  if (annotation.border_side_hint) line += ` | border-side=${annotation.border_side_hint}`;
+                  const tokenText = formatSharedStyle(annotation.shared_style);
+                  if (tokenText) line += ` | token="${tokenText}"`;
                   summarySections.push(line);
                 }
               }
-              if (result.sketchAnnotations) {
+              if (result.sketchAnnotations && !result.structuredLayout) {
                 summarySections.push("\n--- Sketch Annotations ---");
                 summarySections.push(result.sketchAnnotations);
               }
@@ -708,6 +820,10 @@ export function registerDesignTool(server: McpServer): void {
             image_bytes: result.imageBytes ?? null,
             layout_summary: result.layoutSummary ?? null,
             layout_source: result.layoutSource ?? null,
+            structured_layout: result.structuredLayout ?? null,
+            canvas_background: result.canvasBackground ?? null,
+            scale: result.outputScale ?? null,
+            unit: result.outputUnit ?? null,
             layer_tree: result.layerTree ?? null,
             layer_tree_truncated: result.layerTreeTruncated ?? null,
             layer_depth: result.layerDepth ?? null,
