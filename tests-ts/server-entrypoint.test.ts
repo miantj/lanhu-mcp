@@ -4,7 +4,14 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import { version } from "../package.json";
+import { loadConfig } from "../src/config.js";
 import { isDirectExecution } from "../src/server.js";
+
+it("reports the package version unless the server version is overridden", () => {
+  expect(loadConfig({}).serverVersion).toBe(version);
+  expect(loadConfig({ MCP_SERVER_VERSION: "dev" }).serverVersion).toBe("dev");
+});
 
 describe("isDirectExecution", () => {
   it("treats npm .bin symlinks as direct execution", () => {

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### [2.1.0] - @miantj/mcp-lanhu
+
+- 独立使用 `@miantj/mcp-lanhu` 发布，保留 `mcp-lanhu` 命令。MCP 默认报告包版本，仍支持 `MCP_SERVER_VERSION` 覆盖。
+- 修复嵌套画板、组件漏标及设备倍率识别，补充字重、透明度、渐变、边框、圆角和阴影。
+- Sketch 回退 HTML 保留容器裁剪和透明度；预览图不再作为背景，重名切图不会互相覆盖。
+- 并行请求预览图、Sketch 和所需的 DDS 数据，复用版本号与标注，已有尺寸时跳过画布推算。
+- 改用 `main` 版本更新触发 npm 可信发布，首次发布和配置见 [部署指南](DEPLOY.md#npm-publish)。
+
 ---
 
 ### [2.0.0] - 2026-04-08

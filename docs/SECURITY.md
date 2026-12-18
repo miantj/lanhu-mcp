@@ -222,9 +222,9 @@ For security-related questions or concerns:
 - **Subject line**: `[SECURITY] Your subject here`
   **主题行**：`[SECURITY] 您的主题`
 
-For general questions, please use [GitHub Issues](https://github.com/MrDgbot/lanhu-mcp/issues).
+For general questions, please use [GitHub Issues](https://github.com/miantj/lanhu-mcp/issues).
 
-对于一般问题，请使用 [GitHub Issues](https://github.com/MrDgbot/lanhu-mcp/issues)。
+对于一般问题，请使用 [GitHub Issues](https://github.com/miantj/lanhu-mcp/issues)。
 
 ---
 

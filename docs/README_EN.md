@@ -9,7 +9,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-blue.svg)](https://www.typescriptlang.org/)
 [![MCP](https://img.shields.io/badge/MCP-Compatible-green.svg)](https://modelcontextprotocol.io/)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
-[![GitHub Stars](https://img.shields.io/github/stars/MrDgbot/lanhu-mcp?style=social)](https://github.com/MrDgbot/lanhu-mcp/stargazers)
+[![GitHub Stars](https://img.shields.io/github/stars/miantj/lanhu-mcp?style=social)](https://github.com/miantj/lanhu-mcp/stargazers)
 
 English | [简体中文](../README.md)
 
@@ -27,7 +27,9 @@ A powerful [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) serv
 - 📋 **Smart Requirement Analysis**: Auto-extract Axure prototypes, three analysis modes (Developer/Tester/Explorer), >95% accuracy
 - 🌳 **Design Structure Tree**: Extract full design hierarchy from Sketch/XD (layer names/types/sizes/positions/fonts/colors)
 - 🎨 **UI Design Support**: Auto-download designs, smart slice extraction, semantic naming; get precise font-size/spacing/color/font parameters with HTML+CSS code output
-- ⚡ **Performance**: Version-based smart caching, incremental updates, concurrent processing
+- ⚡ **Performance**: Reuse listed version IDs and fetch requested previews, Sketch and DDS data concurrently.
+
+This fork of [MrDgbot/lanhu-mcp](https://github.com/MrDgbot/lanhu-mcp) uses the separate package `@miantj/mcp-lanhu`. Use local development mode until its first npm release. Existing installations of `mcp-lanhu` do not switch automatically.
 
 🎯 **Works with**:
 - ✅ Cursor + Lanhu
@@ -67,7 +69,7 @@ A powerful [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) serv
 
 Copy this and send it to your AI assistant (Cursor / Claude Code / Windsurf):
 
-> Install the Lanhu MCP server for me: https://github.com/MrDgbot/lanhu-mcp
+> Install the Lanhu MCP server for me: https://github.com/miantj/lanhu-mcp
 
 The AI will read the repo and configure everything automatically. You just need to provide your Lanhu Cookie.
 
@@ -92,7 +94,7 @@ No cloning or building needed. Just configure your AI client:
   "mcpServers": {
     "lanhu": {
       "command": "npx",
-      "args": ["-y", "mcp-lanhu"],
+      "args": ["-y", "@miantj/mcp-lanhu"],
       "env": { "LANHU_COOKIE": "your_cookie_here" }
     }
   }
@@ -105,7 +107,7 @@ No cloning or building needed. Just configure your AI client:
   "mcpServers": {
     "lanhu": {
       "command": "npx",
-      "args": ["-y", "mcp-lanhu"],
+      "args": ["-y", "@miantj/mcp-lanhu"],
       "env": { "LANHU_COOKIE": "your_cookie_here" }
     }
   }
@@ -114,13 +116,13 @@ No cloning or building needed. Just configure your AI client:
 
 **Claude Code**:
 ```bash
-claude mcp add lanhu -- npx -y mcp-lanhu
+claude mcp add lanhu -- npx -y @miantj/mcp-lanhu
 ```
 
 ### Local Development
 
 ```bash
-git clone https://github.com/MrDgbot/lanhu-mcp.git
+git clone https://github.com/miantj/lanhu-mcp.git
 cd lanhu-mcp
 npm install
 npm run build
@@ -173,6 +175,10 @@ Unified design tool with `mode` parameter:
 
 The `analyze` mode supports an `include` parameter to control output: `html`, `image`, `tokens`, `layout`, `layers`, `slices`. Default: `["html", "tokens", "layers", "image"]`. For `layers`, set `layer_depth` to `4` (default), `0` for top-level layers only, or `"all"` for the complete tree. Each design reports `success`, `partial_success`, or `error`, and structured layer annotations are returned in `layer_annotations`.
 
+To skip DDS, request `include: ["layers", "tokens", "slices"]` and add `image` only when needed. `layer_depth` limits the tree, not CSS annotations. Tree and token dimensions use original units; CSS and Sketch annotations use logical pixels at the device scale.
+
+When `html_source` is `sketch`, nested HTML uses parent-relative coordinates for clipping and opacity. `layer_annotations` keeps canvas-relative positions. Exported groups render once, conflicting slice names get unique paths, and the preview is a separate asset rather than a page background.
+
 ### `lanhu_page` — PRD / Prototype Analysis
 
 | Mode | Description |
@@ -217,6 +223,12 @@ npm run dev      # Dev mode
 
 ---
 
+## Publishing
+
+For the first public release, sign in to npm with access to `@miantj`, verify the package with `npm pack --dry-run` after building, then run `npm publish --access public`. Configure a GitHub Actions trusted publisher in the npm package settings: owner `miantj`, repository `lanhu-mcp`, workflow `publish.yml`, no environment.
+
+For later releases, run `npm version patch --no-git-tag-version`, update the [changelog](CHANGELOG.md) and push the manifest and lockfile to `main`. The workflow skips unchanged or already published versions. New releases run checks and tests, then build via `prepublishOnly` before publishing. No Git tag or long-lived npm token is needed.
+
 ## 🔒 Security
 
 - ⚠️ **Cookie Security**: Never commit `.env` files to public repos
@@ -239,8 +251,8 @@ MIT License - see [LICENSE](../LICENSE) file
 
 ## 📞 Contact
 
-- GitHub Issues: [Submit Issue](https://github.com/MrDgbot/lanhu-mcp/issues)
-- GitHub Discussions: [Discussions](https://github.com/MrDgbot/lanhu-mcp/discussions)
+- GitHub Issues: [Submit Issue](https://github.com/miantj/lanhu-mcp/issues)
+- GitHub Discussions: [Discussions](https://github.com/miantj/lanhu-mcp/discussions)
 
 ---
 

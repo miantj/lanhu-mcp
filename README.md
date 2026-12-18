@@ -4,8 +4,8 @@
 
 **让 AI 编程助手直接读取蓝湖设计稿、提取代码、解析需求文档**
 
-[![npm version](https://img.shields.io/npm/v/mcp-lanhu)](https://www.npmjs.com/package/mcp-lanhu)
-[![npm downloads](https://img.shields.io/npm/dm/mcp-lanhu)](https://www.npmjs.com/package/mcp-lanhu)
+[![npm version](https://img.shields.io/npm/v/@miantj/mcp-lanhu)](https://www.npmjs.com/package/@miantj/mcp-lanhu)
+[![npm downloads](https://img.shields.io/npm/dm/@miantj/mcp-lanhu)](https://www.npmjs.com/package/@miantj/mcp-lanhu)
 [![MIT License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org)
 
@@ -17,9 +17,9 @@
 
 ## 这是什么
 
-`mcp-lanhu` 是蓝湖的 [MCP](https://modelcontextprotocol.io/) 服务器，装上之后 **Cursor、Windsurf、Claude Desktop、Claude Code** 都能直接连接蓝湖。AI 可以读取设计稿、提取 HTML/CSS、解析 PRD、下载切图，全程不用离开编辑器。
+`@miantj/mcp-lanhu` 是蓝湖的 [MCP](https://modelcontextprotocol.io/) 服务器，装上之后 **Cursor、Windsurf、Claude Desktop、Claude Code** 都能直接连接蓝湖。AI 可以读取设计稿、提取 HTML/CSS、解析 PRD、下载切图，全程不用离开编辑器。
 
-> **一行命令，零配置** — `npx -y mcp-lanhu`，粘贴蓝湖链接就能用。
+> 这是基于 [MrDgbot/lanhu-mcp](https://github.com/MrDgbot/lanhu-mcp) 的独立版本。首次发布前请按[本地部署](docs/DEPLOY.md)运行；发布后用 `npx -y @miantj/mcp-lanhu`。原包 `mcp-lanhu` 不会自动切换到本版本。
 
 ### 核心能力
 
@@ -38,7 +38,7 @@
 
 复制下面这段话，发给你的 AI 助手（Cursor / Claude Code / Windsurf）：
 
-> 帮我安装蓝湖 MCP 服务器：https://github.com/MrDgbot/lanhu-mcp
+> 帮我安装蓝湖 MCP 服务器：https://github.com/miantj/lanhu-mcp
 
 AI 会自动读取仓库说明并完成配置，你只需要提供蓝湖 Cookie。
 
@@ -55,7 +55,7 @@ AI 会自动读取仓库说明并完成配置，你只需要提供蓝湖 Cookie�
   "mcpServers": {
     "lanhu": {
       "command": "npx",
-      "args": ["-y", "mcp-lanhu"],
+      "args": ["-y", "@miantj/mcp-lanhu"],
       "env": { "LANHU_COOKIE": "your_cookie_here" }
     }
   }
@@ -69,7 +69,7 @@ AI 会自动读取仓库说明并完成配置，你只需要提供蓝湖 Cookie�
   "mcpServers": {
     "lanhu": {
       "command": "npx",
-      "args": ["-y", "mcp-lanhu"],
+      "args": ["-y", "@miantj/mcp-lanhu"],
       "env": { "LANHU_COOKIE": "your_cookie_here" }
     }
   }
@@ -79,7 +79,7 @@ AI 会自动读取仓库说明并完成配置，你只需要提供蓝湖 Cookie�
 **Claude Code**：
 
 ```bash
-claude mcp add lanhu -- npx -y mcp-lanhu
+claude mcp add lanhu -- npx -y @miantj/mcp-lanhu
 ```
 
 然后设置环境变量 `LANHU_COOKIE`。
@@ -110,6 +110,8 @@ claude mcp add lanhu -- npx -y mcp-lanhu
 `analyze` 模式支持 `include` 参数按需选择输出：`html`、`image`、`tokens`、`layout`、`layers`、`slices`。默认 `["html", "tokens", "layers", "image"]`。请求 `layers` 时可用 `layer_depth` 控制嵌套深度：默认 `4`，`0` 仅返回顶层，`"all"` 返回完整图层树。每个设计会按请求项返回 `success`、`partial_success` 或 `error`，结构化图层标注位于 `layer_annotations`。
 
 只需 Sketch 标注时，用 `include: ["layers", "tokens", "slices"]`，需要预览再加 `image`；不请求 `html` 和 `layout` 即跳过 DDS。`layer_depth` 只限制图层树，不截断 CSS 标注。嵌套画板中的 CSS 坐标相对根画布，整组切图只输出一次，内部细节可查完整图层树。图层树和 Tokens 使用原稿单位，CSS 和 Sketch 标注使用按设备倍率换算后的逻辑像素。
+
+DDS 不可用时，`html_source: "sketch"` 表示回退 HTML。嵌套容器保留裁剪和透明度，HTML 定位相对父容器，`layer_annotations` 仍相对根画布。预览图只用于单独比对，不叠加为背景；重名切图映射会自动避让。
 
 **Design Tokens 输出示例：**
 
@@ -179,7 +181,7 @@ Shadows (3 unique):
 ## 开发
 
 ```bash
-git clone https://github.com/MrDgbot/lanhu-mcp.git && cd lanhu-mcp
+git clone https://github.com/miantj/lanhu-mcp.git && cd lanhu-mcp
 npm install && cp config.example.env .env  # 填入 LANHU_COOKIE
 npm run dev    # 开发模式
 npm run build  # 构建
@@ -187,6 +189,10 @@ npm test       # 测试
 ```
 
 ---
+
+## 发布
+
+首次需要维护者手动发布并配置 npm Trusted Publishing。之后将版本号和锁文件更新一起推送到 `main`，GitHub Actions 会检查版本、运行测试并发布新包。版本未变或已经发布会跳过，无需推送标签。详见[发布流程](docs/DEPLOY.md#npm-publish)和[更新日志](docs/CHANGELOG.md)。
 
 ## FAQ
 

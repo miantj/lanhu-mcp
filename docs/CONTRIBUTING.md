@@ -14,7 +14,7 @@ Thank you for your interest in the Lanhu MCP Server project! We welcome all form
 
 #### 报告 Bug
 
-如果您发现了 Bug，请通过 [GitHub Issues](https://github.com/MrDgbot/lanhu-mcp/issues) 提交,并包含以下信息：
+如果您发现了 Bug，请通过 [GitHub Issues](https://github.com/miantj/lanhu-mcp/issues) 提交,并包含以下信息：
 
 - **Bug 描述**：清晰简洁的描述
 - **复现步骤**：详细的复现步骤
@@ -31,7 +31,7 @@ Thank you for your interest in the Lanhu MCP Server project! We welcome all form
 
 如果您有新功能的想法：
 
-1. 先查看 [Issues](https://github.com/MrDgbot/lanhu-mcp/issues) 确认是否已有相关讨论
+1. 先查看 [Issues](https://github.com/miantj/lanhu-mcp/issues) 确认是否已有相关讨论
 2. 创建一个新的 Feature Request Issue
 3. 详细描述功能的使用场景和预期效果
 4. 如果可能，提供实现思路
@@ -48,7 +48,7 @@ git clone https://github.com/YOUR_USERNAME/lanhu-mcp.git
 cd lanhu-mcp
 
 # 3. 添加上游仓库
-git remote add upstream https://github.com/MrDgbot/lanhu-mcp.git
+git remote add upstream https://github.com/miantj/lanhu-mcp.git
 
 # 4. 安装依赖
 npm install
@@ -211,7 +211,7 @@ npm test -- --watch   # 监听模式
 
 #### Report Bugs
 
-If you find a bug, please submit it through [GitHub Issues](https://github.com/MrDgbot/lanhu-mcp/issues) with the following information:
+If you find a bug, please submit it through [GitHub Issues](https://github.com/miantj/lanhu-mcp/issues) with the following information:
 
 - **Bug Description**: Clear and concise description
 - **Reproduction Steps**: Detailed steps to reproduce
@@ -228,7 +228,7 @@ If you find a bug, please submit it through [GitHub Issues](https://github.com/M
 
 If you have ideas for new features:
 
-1. Check [Issues](https://github.com/MrDgbot/lanhu-mcp/issues) to see if there's already a discussion
+1. Check [Issues](https://github.com/miantj/lanhu-mcp/issues) to see if there's already a discussion
 2. Create a new Feature Request Issue
 3. Describe the use case and expected behavior in detail
 4. Provide implementation ideas if possible
@@ -245,7 +245,7 @@ git clone https://github.com/YOUR_USERNAME/lanhu-mcp.git
 cd lanhu-mcp
 
 # 3. Add upstream repository
-git remote add upstream https://github.com/MrDgbot/lanhu-mcp.git
+git remote add upstream https://github.com/miantj/lanhu-mcp.git
 
 # 4. Install dependencies
 npm install
@@ -335,7 +335,7 @@ If you change APIs or add new features, please update relevant documentation.
 
 If you have any questions, feel free to:
 
-- Open a [Discussion](https://github.com/MrDgbot/lanhu-mcp/discussions)
+- Open a [Discussion](https://github.com/miantj/lanhu-mcp/discussions)
 - Join our community chat (if available)
 - Email us at: youngjimmy8305@gmail.com
 

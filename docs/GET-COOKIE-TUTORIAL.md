@@ -256,7 +256,7 @@ Hm_lvt_b4f3ed63ac4e8f18be586b41df007a16=1761908153; session=.eyJhbGciOiJIUzI1NiI
 如果按照教程操作还是有问题，可以：
 
 1. 查看项目的 [常见问题文档](README.md#常见问题)
-2. 在 GitHub 提 [Issue](https://github.com/MrDgbot/lanhu-mcp/issues)
+2. 在 GitHub 提 [Issue](https://github.com/miantj/lanhu-mcp/issues)
 3. 加入讨论群寻求帮助
 
 ---

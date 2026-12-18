@@ -249,7 +249,7 @@ https://lanhuapp.com/web/#/item/project/stage?tid=xxx&pid=xxx
   "mcpServers": {
     "lanhu": {
       "command": "npx",
-      "args": ["-y", "mcp-lanhu"],
+      "args": ["-y", "@miantj/mcp-lanhu"],
       "env": { "LANHU_COOKIE": "your_cookie_here" }
     }
   }
@@ -259,7 +259,7 @@ https://lanhuapp.com/web/#/item/project/stage?tid=xxx&pid=xxx
 **Claude Code**：
 
 ```bash
-claude mcp add lanhu -- npx -y mcp-lanhu
+claude mcp add lanhu -- npx -y @miantj/mcp-lanhu
 ```
 
 > 💡 获取 Cookie：登录 [蓝湖](https://lanhuapp.com) → 浏览器 F12 → Network → 复制请求头中的 Cookie

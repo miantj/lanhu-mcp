@@ -25,7 +25,7 @@
 **步骤1：下载项目**
 ```bash
 # AI 可以执行这个命令
-git clone https://github.com/MrDgbot/lanhu-mcp.git
+git clone https://github.com/miantj/lanhu-mcp.git
 cd lanhu-mcp
 ```
 
@@ -193,7 +193,7 @@ AI: "我帮你生成配置文件：（展示配置）"
 
 **第1步：运行安装命令**
 ```bash
-git clone https://github.com/MrDgbot/lanhu-mcp.git
+git clone https://github.com/miantj/lanhu-mcp.git
 cd lanhu-mcp
 bash scripts/easy-install.sh  # Windows 用户用 scripts\easy-install.bat
 ```

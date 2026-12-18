@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import path from "node:path";
 
 import { ConfigurationError } from "./shared/errors.js";
@@ -44,7 +45,7 @@ function readLogLevel(rawValue: string | undefined): AppConfig["logLevel"] {
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return {
     serverName: env.MCP_SERVER_NAME ?? "lanhu-mcp-ts",
-    serverVersion: env.MCP_SERVER_VERSION ?? "0.1.0",
+    serverVersion: env.MCP_SERVER_VERSION ?? createRequire(import.meta.url)("../package.json").version,
     lanhuBaseUrl: env.LANHU_BASE_URL ?? "https://lanhuapp.com",
     dataDir: path.resolve(process.cwd(), env.LANHU_DATA_DIR ?? DEFAULT_DATA_DIR),
     requestTimeoutMs: readPositiveInteger(env.LANHU_REQUEST_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, "LANHU_REQUEST_TIMEOUT_MS"),
